@@ -1,0 +1,3294 @@
+openapi: 3.1.0
+info:
+  title: Cinema Ticket Booking API – Guest Booking Flow & Payment Webhook
+  version: 1.0.0
+  description: |
+    OpenAPI 3.1 specification (v1.0) covering the full **Guest Ticket Booking Flow** (UC01–UC08, UC22, UC23)
+    and the **Payment Service + Webhook** server-to-server integration:
+    1. Catalog, showtime listing & showtime details (`GET /movies`, `GET /movies/{movieId}`, `GET /cinemas`, `GET /showtimes`, `GET /showtimes/{showtimeId}`)
+    2. Seat availability & temporary seat holds (`GET /showtimes/{showtimeId}/seats`, `POST /showtimes/{showtimeId}/holds`, `GET/PUT/DELETE /holds/{holdId}`)
+    3. Combos (`GET /combos`)
+    4. Booking creation, polling, guest lookup & cancellation (`POST /bookings`, `POST /bookings/{bookingId}/payments`, `GET /bookings/{bookingId}`, `POST /bookings/lookup`, `POST /bookings/cancellation`)
+    5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
+
+    ### Frozen Conventions (v1.0)
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`).
+    - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
+    - **IDs:** UUID v4 strings.
+    - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
+    - **Timestamps:** ISO 8601 UTC (`Z`); calendar date filters use `YYYY-MM-DD` in `Asia/Ho_Chi_Minh`.
+    - **Nullability:** Missing values are `null` (never omitted, never `""`); empty lists are `[]`.
+    - **Seat hold TTL:** `HOLD_TTL_SECONDS=420` (7 minutes), capped at `showtime.startTime`. No payment grace period.
+    - **Seat capacity limit:** Max 8 seats by sum of `capacity` per hold (`standard`/`vip` = 1, `couple` = 2).
+    - **Guest ownership (`X-Booking-Token`):** Stored hashed (`seat_holds.hold_token_hash`), kept by FE in `sessionStorage` (tab-scoped, cleared on completion/expiry) for F5 reload recovery. After booking reaches a terminal state (`confirmed`/`cancelled`/`expired`), the token cannot mutate state and stays read-only for `GET /bookings/{bookingId}` for a bounded window (recommended 30 minutes) so final polling succeeds.
+
+servers:
+  - url: "{apiUrl}/api/v1"
+    description: Core Booking Service API v1
+    variables:
+      apiUrl:
+        default: http://localhost:3001
+        description: Base origin of the Core API service
+
+tags:
+  - name: System
+    description: Service health monitoring
+  - name: Catalog
+    description: Movies, cinemas, showtime schedules, and showtime details (UC01, UC02)
+  - name: Seats & Holds
+    description: Live seat map and atomic seat holds (UC03, UC22)
+  - name: Combos
+    description: Chain-wide popcorn and drink combos (UC04)
+  - name: Bookings & Payments
+    description: Guest booking creation, payment initiation, polling, lookup, and cancellation (UC05, UC06, UC07, UC08)
+  - name: Payment Service & Webhook (Internal)
+    description: Server-to-server Payment Service APIs and HMAC-signed Core webhook callback (UC05, UC08, UC23)
+
+paths:
+  /health:
+    servers:
+      - url: "{apiUrl}"
+        description: Unversioned root endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Service health check
+      description: Unprefixed, unversioned health check endpoint.
+      responses:
+        "200":
+          description: Service is healthy
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [status, service, timestamp]
+                    properties:
+                      status:
+                        type: string
+                        enum: [ok]
+                      service:
+                        type: string
+                      timestamp:
+                        type: string
+                        format: date-time
+              example:
+                data:
+                  status: ok
+                  service: core-api
+                  timestamp: "2026-11-30T03:20:00.000Z"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /movies:
+    get:
+      tags: [Catalog]
+      operationId: listMovies
+      summary: Search and list active movies (UC01)
+      description: |
+        Returns paginated active movies. Used for both catalog browsing and autocomplete suggestions
+        (FE debounces 300ms and sends `q` with ≥ 2 characters and `pageSize=10`).
+      parameters:
+        - name: q
+          in: query
+          description: Case-insensitive keyword matching movie title (minimum 2 characters).
+          required: false
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 100
+          example: "Hành trình"
+        - name: sort
+          in: query
+          description: Allow-listed sort fields (`title`, `-title`). Unknown fields return `400 INVALID_QUERY`.
+          required: false
+          schema:
+            type: string
+            enum: [title, -title]
+            default: title
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of active movies
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MovieSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "11111111-1111-4111-8111-111111111101"
+                    title: "Hành trình giữa các vì sao"
+                    posterUrl: "/posters/m01.jpg"
+                    durationMinutes: 125
+                    ageClassification: "T13"
+                    genres:
+                      - id: "22222222-2222-4222-8222-222222222202"
+                        name: "Khoa học viễn tưởng"
+                      - id: "22222222-2222-4222-8222-222222222203"
+                        name: "Phiêu lưu"
+                meta:
+                  page: 1
+                  pageSize: 10
+                  totalItems: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /movies/{movieId}:
+    get:
+      tags: [Catalog]
+      operationId: getMovieById
+      summary: Get movie details (UC02)
+      description: Returns full public details for an active movie, including genres, nullable `ageClassification`, and nullable `trailerUrl`.
+      parameters:
+        - name: movieId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "11111111-1111-4111-8111-111111111101"
+      responses:
+        "200":
+          description: Movie detail
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/MovieDetail"
+              example:
+                data:
+                  id: "11111111-1111-4111-8111-111111111101"
+                  title: "Hành trình giữa các vì sao"
+                  synopsis: "Một phi hành đoàn tìm kiếm hành tinh mới."
+                  durationMinutes: 125
+                  posterUrl: "/posters/m01.jpg"
+                  ageClassification: "T13"
+                  trailerUrl: "https://www.youtube.com/watch?v=example"
+                  status: active
+                  genres:
+                    - id: "22222222-2222-4222-8222-222222222202"
+                      name: "Khoa học viễn tưởng"
+                    - id: "22222222-2222-4222-8222-222222222203"
+                      name: "Phiêu lưu"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /cinemas:
+    get:
+      tags: [Catalog]
+      operationId: listCinemas
+      summary: List cinemas for filtering (UC01)
+      description: Returns paginated list of cinemas to populate filter dropdowns.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of cinemas
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Cinema"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "33333333-3333-4333-8333-333333333301"
+                    name: "Cinema Quận 1"
+                    address: "Quận 1, TP. Hồ Chí Minh"
+                  - id: "33333333-3333-4333-8333-333333333302"
+                    name: "Cinema Quận 7"
+                    address: "Quận 7, TP. Hồ Chí Minh"
+                meta:
+                  page: 1
+                  pageSize: 20
+                  totalItems: 2
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /showtimes:
+    get:
+      tags: [Catalog]
+      operationId: listShowtimes
+      summary: List and filter showtimes (UC01, UC02)
+      description: |
+        Returns paginated showtimes matching all provided filters.
+        Public callers see `on_sale` showtimes by default.
+        Invalid query parameters return `400`; the FE filters out invalid URL params before calling the API.
+      parameters:
+        - name: movieId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: cinemaId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: date
+          in: query
+          required: false
+          description: Calendar date (`YYYY-MM-DD`) interpreted in `Asia/Ho_Chi_Minh`.
+          schema:
+            type: string
+            format: date
+          example: "2026-11-30"
+        - name: format
+          in: query
+          required: false
+          description: Comma-separated movie formats (`2D`, `3D`, `IMAX`), e.g. `format=2D,IMAX`.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/MovieFormat"
+          example: ["2D", "3D"]
+        - name: timeSlot
+          in: query
+          required: false
+          description: |
+            Screening time slot in `Asia/Ho_Chi_Minh`:
+            - `morning`: < 12:00
+            - `afternoon`: 12:00–16:59
+            - `evening`: 17:00–21:59
+            - `night`: ≥ 22:00
+          schema:
+            $ref: "#/components/schemas/TimeSlot"
+        - name: status
+          in: query
+          required: false
+          description: Showtime status filter (defaults to `on_sale` for public callers).
+          schema:
+            $ref: "#/components/schemas/ShowtimeStatus"
+            default: on_sale
+        - name: sort
+          in: query
+          required: false
+          description: Comma-separated allow-listed sort fields (`startTime`, `-startTime`, `priceFromAmount`, `-priceFromAmount`).
+          schema:
+            type: string
+            default: startTime
+            pattern: "^-?(startTime|priceFromAmount)(,-?(startTime|priceFromAmount))*$"
+          example: "startTime"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of showtimes
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShowtimeSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                    movie:
+                      id: "11111111-1111-4111-8111-111111111102"
+                      title: "Bí mật thành phố"
+                      posterUrl: "/posters/m02.jpg"
+                      durationMinutes: 110
+                      ageClassification: "T16"
+                    cinema:
+                      id: "33333333-3333-4333-8333-333333333301"
+                      name: "Cinema Quận 1"
+                    auditorium:
+                      id: "44444444-4444-4444-8444-444444444401"
+                      name: "Phòng 01"
+                    format: "2D"
+                    startTime: "2026-11-30T07:00:00.000Z"
+                    endTime: "2026-11-30T08:50:00.000Z"
+                    status: on_sale
+                    priceFromAmount: 75000
+                    availableSeats: 8
+                meta:
+                  page: 1
+                  pageSize: 20
+                  totalItems: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /showtimes/{showtimeId}:
+    get:
+      tags: [Catalog]
+      operationId: getShowtimeById
+      summary: Get showtime details and ticket price table (UC02, UC03)
+      description: |
+        Returns full details of a single showtime: movie summary, cinema & auditorium metadata,
+        schedule times, current `status`, seat counts, and active ticket prices per `seatType` (`standard`, `vip`, `couple`).
+        Allows the FE to verify whether the showtime is `on_sale` and render header info before/alongside loading the seat map.
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+      responses:
+        "200":
+          description: Showtime details
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ShowtimeDetail"
+              example:
+                data:
+                  id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                  movie:
+                    id: "11111111-1111-4111-8111-111111111102"
+                    title: "Bí mật thành phố"
+                    posterUrl: "/posters/m02.jpg"
+                    durationMinutes: 110
+                    ageClassification: "T16"
+                  cinema:
+                    id: "33333333-3333-4333-8333-333333333301"
+                    name: "Cinema Quận 1"
+                    address: "Quận 1, TP. Hồ Chí Minh"
+                  auditorium:
+                    id: "44444444-4444-4444-8444-444444444401"
+                    name: "Phòng 01"
+                  format: "2D"
+                  startTime: "2026-11-30T07:00:00.000Z"
+                  endTime: "2026-11-30T08:50:00.000Z"
+                  status: on_sale
+                  seatPrices:
+                    - seatType: standard
+                      priceAmount: 75000
+                    - seatType: vip
+                      priceAmount: 95000
+                    - seatType: couple
+                      priceAmount: 160000
+                  availableSeats: 8
+                  totalSeats: 10
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /showtimes/{showtimeId}/seats:
+    get:
+      tags: [Seats & Holds]
+      operationId: getShowtimeSeats
+      summary: Get seat map and live seat availability (UC03)
+      description: |
+        Returns all seats of the showtime's auditorium with grid coordinates, capacity, price, and live status.
+        Expired holds (`expires_at < now`) are treated as `available` immediately (lazy expiry).
+        If `X-Booking-Token` (or `Authorization`) is supplied, seats held by the caller return `heldByMe: true`.
+        FE polls this endpoint every 5 seconds while selecting seats.
+      security:
+        - {}
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+      responses:
+        "200":
+          description: Auditorium seat map with live seat statuses
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SeatMapResponse"
+              example:
+                data:
+                  showtimeId: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                  showtimeStatus: on_sale
+                  auditorium:
+                    id: "44444444-4444-4444-8444-444444444401"
+                    name: "Phòng 01"
+                  rows: 3
+                  columns: 4
+                  seats:
+                    - id: "e1a00000-0000-4000-8000-000000000001"
+                      rowLabel: "A"
+                      seatNumber: "01"
+                      label: "A01"
+                      rowPosition: 1
+                      columnPosition: 1
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                      status: held
+                      heldByMe: false
+                    - id: "e1a00000-0000-4000-8000-000000000003"
+                      rowLabel: "A"
+                      seatNumber: "03"
+                      label: "A03"
+                      rowPosition: 1
+                      columnPosition: 3
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                      status: available
+                      heldByMe: false
+                    - id: "e1a00000-0000-4000-8000-000000000005"
+                      rowLabel: "B"
+                      seatNumber: "01"
+                      label: "B01"
+                      rowPosition: 2
+                      columnPosition: 1
+                      type: vip
+                      capacity: 1
+                      priceAmount: 95000
+                      status: available
+                      heldByMe: false
+                    - id: "e1a00000-0000-4000-8000-000000000009"
+                      rowLabel: "C"
+                      seatNumber: "01"
+                      label: "C01"
+                      rowPosition: 3
+                      columnPosition: 1
+                      type: couple
+                      capacity: 2
+                      priceAmount: 160000
+                      status: booked
+                      heldByMe: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Showtime is not `on_sale` or has already started (`SHOWTIME_NOT_ON_SALE`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: SHOWTIME_NOT_ON_SALE
+                  message: Showtime is not open for ticket sales
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /showtimes/{showtimeId}/holds:
+    post:
+      tags: [Seats & Holds]
+      operationId: createSeatHold
+      summary: Hold selected seats atomically (UC03)
+      description: |
+        Atomically holds all requested seats for 7 minutes (`HOLD_TTL_SECONDS=420`, capped at `showtime.startTime`).
+        - **All-or-nothing:** on any conflict or rule violation, no seat is held and existing holds remain untouched.
+        - **Normalization:** duplicate `seatIds` are deduplicated silently; empty array returns `400 VALIDATION_ERROR`.
+        - **Single active hold per owner:** if `X-Booking-Token` of an existing active hold on a different showtime is sent, the old hold is atomically released (`released`) only if the new hold succeeds, and a new `expiresAt` is issued.
+        - **Rate limit:** default 10 requests/minute per (IP + owner); 5xx failures do not count toward the limit.
+      security:
+        - {}
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SeatHoldRequest"
+            example:
+              seatIds:
+                - "e1a00000-0000-4000-8000-000000000003"
+                - "e1a00000-0000-4000-8000-000000000004"
+      responses:
+        "201":
+          description: Seat hold created
+          headers:
+            Location:
+              description: URI of the created seat hold
+              schema:
+                type: string
+                examples: ["/api/v1/holds/9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"]
+            Date:
+              description: Server UTC timestamp for clock-skew adjustment on FE countdown
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SeatHoldCreated"
+              example:
+                data:
+                  id: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+                  showtimeId: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                  status: active
+                  bookingToken: "bk_3Qx9vLm2Kp8Rt5Yn7Wz1Ac4Df6Gh0Jk"
+                  seats:
+                    - id: "e1a00000-0000-4000-8000-000000000003"
+                      label: "A03"
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                    - id: "e1a00000-0000-4000-8000-000000000004"
+                      label: "A04"
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                  totalCapacity: 2
+                  seatsAmount: 150000
+                  createdAt: "2026-11-30T03:00:00.000Z"
+                  expiresAt: "2026-11-30T03:07:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Seat conflict (`SEAT_ALREADY_HELD`, `SEAT_ALREADY_BOOKED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                seatHeld:
+                  summary: Seat already held by another session
+                  value:
+                    error:
+                      code: SEAT_ALREADY_HELD
+                      message: One or more seats are already held by another session
+                      details:
+                        - field: seatIds[1]
+                          code: seat_held
+                          message: Seat A04 is held
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                seatBooked:
+                  summary: Seat already booked
+                  value:
+                    error:
+                      code: SEAT_ALREADY_BOOKED
+                      message: One or more seats are already booked
+                      details:
+                        - field: seatIds[0]
+                          code: seat_booked
+                          message: Seat C01 is booked
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Business rule violation (`SHOWTIME_NOT_ON_SALE`, `SEAT_NOT_SELECTABLE`, `SEAT_LIMIT_EXCEEDED`, `ORPHAN_SEAT_NOT_ALLOWED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                orphanSeat:
+                  summary: Orphan seat left between selected/occupied seats
+                  value:
+                    error:
+                      code: ORPHAN_SEAT_NOT_ALLOWED
+                      message: Selection leaves a single isolated available seat in row A
+                      details:
+                        - field: seatIds
+                          code: orphan_seat
+                          message: Seat A02 would be left isolated
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                seatLimitExceeded:
+                  summary: Total seat capacity exceeds 8
+                  value:
+                    error:
+                      code: SEAT_LIMIT_EXCEEDED
+                      message: Total seat capacity cannot exceed 8 per hold
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                seatNotSelectable:
+                  summary: Seat does not belong to showtime auditorium
+                  value:
+                    error:
+                      code: SEAT_NOT_SELECTABLE
+                      message: One or more seats do not belong to the showtime auditorium
+                      details:
+                        - field: seatIds[0]
+                          code: invalid_auditorium_seat
+                          message: Seat does not belong to Phòng 01
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /holds/{holdId}:
+    get:
+      tags: [Seats & Holds]
+      operationId: getSeatHold
+      summary: Retrieve an active seat hold (reload recovery – UC05 Flow 3.7)
+      description: |
+        Reads current state, seats, showtime summary, and remaining deadline of an active hold.
+        Used when the guest reloads checkout using `holdId` + `bookingToken` from `sessionStorage`.
+        Missing or mismatched token returns `404 NOT_FOUND` (IDOR protection).
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+      responses:
+        "200":
+          description: Active seat hold details
+          headers:
+            Date:
+              description: Server UTC timestamp for countdown sync
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SeatHoldDetail"
+              example:
+                data:
+                  id: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+                  status: active
+                  showtime:
+                    id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                    movieTitle: "Bí mật thành phố"
+                    cinemaName: "Cinema Quận 1"
+                    auditoriumName: "Phòng 01"
+                    format: "2D"
+                    startTime: "2026-11-30T07:00:00.000Z"
+                  seats:
+                    - id: "e1a00000-0000-4000-8000-000000000003"
+                      label: "A03"
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                    - id: "e1a00000-0000-4000-8000-000000000004"
+                      label: "A04"
+                      type: standard
+                      capacity: 1
+                      priceAmount: 75000
+                  totalCapacity: 2
+                  seatsAmount: 150000
+                  createdAt: "2026-11-30T03:00:00.000Z"
+                  expiresAt: "2026-11-30T03:07:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Hold has expired or was released (`HOLD_EXPIRED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: HOLD_EXPIRED
+                  message: The seat hold has expired or been released
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    put:
+      tags: [Seats & Holds]
+      operationId: updateSeatHold
+      summary: Replace held seats atomically while keeping original expiry (UC03 Flow 10b)
+      description: |
+        Replaces the seat set of an active hold on the same showtime before a booking is created.
+        - **Atomic:** if validation or availability fails, the previous hold remains intact.
+        - **No TTL extension:** retains the original `expiresAt`.
+        - Seats already belonging to this hold are eligible and do not trigger `SEAT_ALREADY_HELD`.
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SeatHoldRequest"
+            example:
+              seatIds:
+                - "e1a00000-0000-4000-8000-000000000005"
+                - "e1a00000-0000-4000-8000-000000000006"
+      responses:
+        "200":
+          description: Seat hold updated with original expiration time preserved
+          headers:
+            Date:
+              description: Server UTC timestamp for countdown sync
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SeatHoldDetail"
+              example:
+                data:
+                  id: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+                  status: active
+                  showtime:
+                    id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                    movieTitle: "Bí mật thành phố"
+                    cinemaName: "Cinema Quận 1"
+                    auditoriumName: "Phòng 01"
+                    format: "2D"
+                    startTime: "2026-11-30T07:00:00.000Z"
+                  seats:
+                    - id: "e1a00000-0000-4000-8000-000000000005"
+                      label: "B01"
+                      type: vip
+                      capacity: 1
+                      priceAmount: 95000
+                    - id: "e1a00000-0000-4000-8000-000000000006"
+                      label: "B02"
+                      type: vip
+                      capacity: 1
+                      priceAmount: 95000
+                  totalCapacity: 2
+                  seatsAmount: 190000
+                  createdAt: "2026-11-30T03:00:00.000Z"
+                  expiresAt: "2026-11-30T03:07:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: State conflict (`HOLD_EXPIRED`, `HOLD_ALREADY_USED`, `SEAT_ALREADY_HELD`, `SEAT_ALREADY_BOOKED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: HOLD_ALREADY_USED
+                  message: Cannot modify hold because a booking has already been created from it
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Business rule violation (`SHOWTIME_NOT_ON_SALE`, `SEAT_NOT_SELECTABLE`, `SEAT_LIMIT_EXCEEDED`, `ORPHAN_SEAT_NOT_ALLOWED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: ORPHAN_SEAT_NOT_ALLOWED
+                  message: Selection leaves a single isolated available seat in row B
+                  details:
+                    - field: seatIds
+                      code: orphan_seat
+                      message: Seat B03 would be left isolated
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    delete:
+      tags: [Seats & Holds]
+      operationId: releaseSeatHold
+      summary: Voluntarily release an active seat hold (UC03 Flow 10b)
+      description: |
+        Immediately releases all seats of the hold (`seat_holds.status = released`, `showtime_seats.status = available`)
+        before a booking is created. The FE discards any locally staged combo selection and clears `sessionStorage`.
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+      responses:
+        "204":
+          description: Seat hold released (empty response body)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Hold already bound to a booking (`HOLD_ALREADY_USED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: HOLD_ALREADY_USED
+                  message: Cannot release hold after booking creation
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /combos:
+    get:
+      tags: [Combos]
+      operationId: listCombos
+      summary: List active chain-wide popcorn & drink combos (UC04)
+      description: |
+        Returns paginated active combos (`is_active = true`) offered across the cinema chain.
+        Combo selections are staged on the FE until `POST /bookings` is submitted.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of active combos
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Combo"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "f7b30000-0000-4000-8000-000000000001"
+                    name: "Combo đơn"
+                    description: "1 bắp vừa + 1 nước"
+                    priceAmount: 55000
+                  - id: "f7b30000-0000-4000-8000-000000000002"
+                    name: "Combo đôi"
+                    description: "1 bắp lớn + 2 nước"
+                    priceAmount: 85000
+                meta:
+                  page: 1
+                  pageSize: 20
+                  totalItems: 2
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings:
+    post:
+      tags: [Bookings & Payments]
+      operationId: createBooking
+      summary: Create a booking from an active seat hold (UC05)
+      description: |
+        Creates a `pending_payment` booking from an active hold, recalculates and snapshots authoritative seat/combo prices,
+        and sets `paymentDueAt = hold.expiresAt` (does **not** extend the countdown).
+        - Does **not** carry payment `method`; payment is initiated in `POST /bookings/{bookingId}/payments`.
+        - **Idempotent:** repeating the same `Idempotency-Key` with the same body returns the original booking; same key with a different body returns `422 IDEMPOTENCY_KEY_CONFLICT`.
+        - **One booking per hold:** attempting to create a second booking for the same hold with a different key returns `409 HOLD_ALREADY_USED`.
+        - **Price change detection:** if `expectedTotalAmount` is sent and differs from the authoritative server total, returns `409 PRICE_CHANGED` with refreshed amounts in `details`.
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+            example:
+              holdId: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
+              contact:
+                fullName: "Nguyễn Văn An"
+                email: "guest08@example.test"
+                phone: "0901000008"
+              combos:
+                - comboId: "f7b30000-0000-4000-8000-000000000001"
+                  quantity: 1
+              expectedTotalAmount: 245000
+      responses:
+        "201":
+          description: Booking created in `pending_payment` status
+          headers:
+            Location:
+              description: URI of the created booking
+              schema:
+                type: string
+                examples: ["/api/v1/bookings/0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"]
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingDetail"
+              example:
+                data:
+                  id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  bookingCode: "CB7K3M9P"
+                  status: pending_payment
+                  showtime:
+                    id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                    movieTitle: "Bí mật thành phố"
+                    cinemaName: "Cinema Quận 1"
+                    auditoriumName: "Phòng 01"
+                    format: "2D"
+                    startTime: "2026-11-30T07:00:00.000Z"
+                  seats:
+                    - id: "e1a00000-0000-4000-8000-000000000005"
+                      label: "B01"
+                      type: vip
+                      capacity: 1
+                      priceAmount: 95000
+                    - id: "e1a00000-0000-4000-8000-000000000006"
+                      label: "B02"
+                      type: vip
+                      capacity: 1
+                      priceAmount: 95000
+                  combos:
+                    - comboId: "f7b30000-0000-4000-8000-000000000001"
+                      name: "Combo đơn"
+                      quantity: 1
+                      unitAmount: 55000
+                      lineAmount: 55000
+                  seatsAmount: 190000
+                  combosAmount: 55000
+                  totalAmount: 245000
+                  contact:
+                    fullName: "Nguyễn Văn An"
+                    email: "guest08@example.test"
+                    phone: "0901000008"
+                  payment: null
+                  refundStatus: none
+                  refundedAmount: 0
+                  tickets: []
+                  paymentDueAt: "2026-11-30T03:07:00.000Z"
+                  paidAt: null
+                  cancelledAt: null
+                  createdAt: "2026-11-30T03:02:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: State conflict (`HOLD_EXPIRED`, `HOLD_ALREADY_USED`, `PRICE_CHANGED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                holdExpired:
+                  summary: Seat hold expired before booking creation
+                  value:
+                    error:
+                      code: HOLD_EXPIRED
+                      message: The seat hold has expired
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                priceChanged:
+                  summary: Authoritative total differs from expectedTotalAmount
+                  value:
+                    error:
+                      code: PRICE_CHANGED
+                      message: Ticket or combo prices changed since seat selection; review updated total
+                      details:
+                        - field: expectedTotalAmount
+                          code: price_changed
+                          message: "Updated totalAmount is 255000"
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Business rule violation (`SHOWTIME_NOT_ON_SALE`, `COMBO_NOT_AVAILABLE`, `COMBO_QUANTITY_EXCEEDED`, `IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                comboNotAvailable:
+                  summary: Selected combo is inactive or unknown
+                  value:
+                    error:
+                      code: COMBO_NOT_AVAILABLE
+                      message: One or more selected combos are no longer offered
+                      details:
+                        - field: combos[0].comboId
+                          code: combo_inactive
+                          message: Combo is inactive
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                idempotencyConflict:
+                  summary: Idempotency-Key reused with different payload
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_CONFLICT
+                      message: Idempotency-Key was already used with a different request payload
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings/{bookingId}/payments:
+    post:
+      tags: [Bookings & Payments]
+      operationId: createBookingPayment
+      summary: Initiate simulated payment for a booking (UC05)
+      description: |
+        Starts an asynchronous simulated payment by calling Payment Service (`POST /internal/payments`) and returns `202 Accepted` with `status: "pending"`.
+        The final outcome arrives at Core via `POST /internal/webhooks/payments`; the FE polls `GET /bookings/{bookingId}`.
+        - Only one `pending` payment per booking is allowed at a time (`409 PAYMENT_IN_PROGRESS`).
+        - If a previous attempt ends in `failed` while the hold is still active, the user may retry with a **new** `Idempotency-Key` (and optionally a different `method`).
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentRequest"
+            example:
+              method: "mock_card"
+      responses:
+        "202":
+          description: Payment request accepted and pending asynchronous confirmation
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PaymentInitiation"
+              example:
+                data:
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  method: mock_card
+                  status: pending
+                  totalAmount: 245000
+                  expiresAt: "2026-11-30T03:07:00.000Z"
+                  instructions: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: State conflict (`HOLD_EXPIRED`, `BOOKING_ALREADY_PAID`, `PAYMENT_IN_PROGRESS`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                paymentInProgress:
+                  summary: Another payment attempt is still pending
+                  value:
+                    error:
+                      code: PAYMENT_IN_PROGRESS
+                      message: A payment transaction for this booking is currently pending
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                alreadyPaid:
+                  summary: Booking is already confirmed
+                  value:
+                    error:
+                      code: BOOKING_ALREADY_PAID
+                      message: Booking has already been paid and confirmed
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Idempotency payload mismatch (`IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: IDEMPOTENCY_KEY_CONFLICT
+                  message: Idempotency-Key was already used with a different payment method
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings/{bookingId}:
+    get:
+      tags: [Bookings & Payments]
+      operationId: getBookingById
+      summary: Poll booking status and retrieve e-tickets after confirmation (UC05, UC06)
+      description: |
+        Returns full booking status, latest payment status, refund state, and issued tickets (`qrToken` per seat once `confirmed`).
+        - **Polling:** FE polls every 2 seconds for up to 30 seconds, then every 5 seconds until `paymentDueAt`, stopping once `payment.status` is `succeeded`/`failed`/`expired` or booking `status` is no longer `pending_payment`.
+        - **Late webhook outcome:** if payment succeeded after `paymentDueAt`, booking `status` is `expired`, `tickets` is `[]`, and `refundStatus` tracks the automatic refund.
+      security:
+        - BookingTokenAuth: []
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+      responses:
+        "200":
+          description: Booking details and current lifecycle state
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingDetail"
+              examples:
+                confirmedWithTickets:
+                  summary: Payment succeeded and e-tickets issued
+                  value:
+                    data:
+                      id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                      bookingCode: "CB7K3M9P"
+                      status: confirmed
+                      showtime:
+                        id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                        movieTitle: "Bí mật thành phố"
+                        cinemaName: "Cinema Quận 1"
+                        auditoriumName: "Phòng 01"
+                        format: "2D"
+                        startTime: "2026-11-30T07:00:00.000Z"
+                      seats:
+                        - id: "e1a00000-0000-4000-8000-000000000005"
+                          label: "B01"
+                          type: vip
+                          capacity: 1
+                          priceAmount: 95000
+                        - id: "e1a00000-0000-4000-8000-000000000006"
+                          label: "B02"
+                          type: vip
+                          capacity: 1
+                          priceAmount: 95000
+                      combos:
+                        - comboId: "f7b30000-0000-4000-8000-000000000001"
+                          name: "Combo đơn"
+                          quantity: 1
+                          unitAmount: 55000
+                          lineAmount: 55000
+                      seatsAmount: 190000
+                      combosAmount: 55000
+                      totalAmount: 245000
+                      contact:
+                        fullName: "Nguyễn Văn An"
+                        email: "guest08@example.test"
+                        phone: "0901000008"
+                      payment:
+                        id: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                        method: mock_card
+                        status: succeeded
+                        failureCode: null
+                      refundStatus: none
+                      refundedAmount: 0
+                      tickets:
+                        - id: "7e2b0000-0000-4000-8000-000000000001"
+                          qrToken: "tk_9X4mQ2pL8vR1nK6w"
+                          seatLabel: "B01"
+                          status: issued
+                          issuedAt: "2026-11-30T03:03:41.000Z"
+                          checkedInAt: null
+                        - id: "7e2b0000-0000-4000-8000-000000000002"
+                          qrToken: "tk_3Z8pW5mN2cH7jD4r"
+                          seatLabel: "B02"
+                          status: issued
+                          issuedAt: "2026-11-30T03:03:41.000Z"
+                          checkedInAt: null
+                      paymentDueAt: "2026-11-30T03:07:00.000Z"
+                      paidAt: "2026-11-30T03:03:41.000Z"
+                      cancelledAt: null
+                      createdAt: "2026-11-30T03:02:00.000Z"
+                expiredLateWebhookRefunded:
+                  summary: Late payment webhook arrived after deadline; expired and auto-refunded
+                  value:
+                    data:
+                      id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                      bookingCode: "CB7K3M9P"
+                      status: expired
+                      showtime:
+                        id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                        movieTitle: "Bí mật thành phố"
+                        cinemaName: "Cinema Quận 1"
+                        auditoriumName: "Phòng 01"
+                        format: "2D"
+                        startTime: "2026-11-30T07:00:00.000Z"
+                      seats:
+                        - id: "e1a00000-0000-4000-8000-000000000005"
+                          label: "B01"
+                          type: vip
+                          capacity: 1
+                          priceAmount: 95000
+                        - id: "e1a00000-0000-4000-8000-000000000006"
+                          label: "B02"
+                          type: vip
+                          capacity: 1
+                          priceAmount: 95000
+                      combos:
+                        - comboId: "f7b30000-0000-4000-8000-000000000001"
+                          name: "Combo đơn"
+                          quantity: 1
+                          unitAmount: 55000
+                          lineAmount: 55000
+                      seatsAmount: 190000
+                      combosAmount: 55000
+                      totalAmount: 245000
+                      contact:
+                        fullName: "Nguyễn Văn An"
+                        email: "guest08@example.test"
+                        phone: "0901000008"
+                      payment: null
+                      refundStatus: succeeded
+                      refundedAmount: 245000
+                      tickets: []
+                      paymentDueAt: "2026-11-30T03:07:00.000Z"
+                      paidAt: null
+                      cancelledAt: null
+                      createdAt: "2026-11-30T03:02:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings/lookup:
+    post:
+      tags: [Bookings & Payments]
+      operationId: lookupGuestBooking
+      summary: Public guest booking lookup by code and email (UC07)
+      description: |
+        Looks up a booking without login using **both** `bookingCode` and `email`.
+        - Only `confirmed` and `cancelled` bookings are eligible for public lookup.
+        - Unknown code, mismatched email, or ineligible status (`pending_payment`/`expired`) all return the exact same `404 NOT_FOUND`.
+        - Personal data (`contact`) is masked; `tickets` exposes check-in status (`issued`/`used`/`cancelled`) **without `qrToken`** (QR is delivered by email only).
+        - Response sets `Cache-Control: no-store`.
+        - **Rate limit:** default 5 requests / 15 minutes per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestBookingCredential"
+            example:
+              bookingCode: "CB7K3M9P"
+              email: "guest08@example.test"
+      responses:
+        "200":
+          description: Masked public booking summary
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingLookupResponse"
+              examples:
+                confirmedBooking:
+                  summary: Confirmed booking eligible for cancellation
+                  value:
+                    data:
+                      bookingCode: "CB7K3M9P"
+                      status: confirmed
+                      showtime:
+                        movieTitle: "Bí mật thành phố"
+                        cinemaName: "Cinema Quận 1"
+                        auditoriumName: "Phòng 01"
+                        format: "2D"
+                        startTime: "2026-11-30T07:00:00.000Z"
+                      seats:
+                        - label: "B01"
+                          type: vip
+                          capacity: 1
+                        - label: "B02"
+                          type: vip
+                          capacity: 1
+                      combos:
+                        - name: "Combo đơn"
+                          quantity: 1
+                          unitAmount: 55000
+                          lineAmount: 55000
+                      totalAmount: 245000
+                      contact:
+                        fullName: "N*** V** A*"
+                        email: "g******@example.test"
+                        phone: "090****008"
+                      refundStatus: none
+                      refundedAmount: 0
+                      tickets:
+                        - seatLabel: "B01"
+                          status: issued
+                        - seatLabel: "B02"
+                          status: issued
+                      canCancel: true
+                      paidAt: "2026-11-30T03:03:41.000Z"
+                      cancelledAt: null
+                cancelledBooking:
+                  summary: Cancelled booking with completed refund
+                  value:
+                    data:
+                      bookingCode: "CB7K3M9P"
+                      status: cancelled
+                      showtime:
+                        movieTitle: "Bí mật thành phố"
+                        cinemaName: "Cinema Quận 1"
+                        auditoriumName: "Phòng 01"
+                        format: "2D"
+                        startTime: "2026-11-30T07:00:00.000Z"
+                      seats:
+                        - label: "B01"
+                          type: vip
+                          capacity: 1
+                        - label: "B02"
+                          type: vip
+                          capacity: 1
+                      combos:
+                        - name: "Combo đơn"
+                          quantity: 1
+                          unitAmount: 55000
+                          lineAmount: 55000
+                      totalAmount: 245000
+                      contact:
+                        fullName: "N*** V** A*"
+                        email: "g******@example.test"
+                        phone: "090****008"
+                      refundStatus: succeeded
+                      refundedAmount: 245000
+                      tickets:
+                        - seatLabel: "B01"
+                          status: cancelled
+                        - seatLabel: "B02"
+                          status: cancelled
+                      canCancel: false
+                      paidAt: "2026-11-30T03:03:41.000Z"
+                      cancelledAt: "2026-11-30T04:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings/cancellation:
+    post:
+      tags: [Bookings & Payments]
+      operationId: cancelGuestBooking
+      summary: Cancel a guest booking according to policy (UC08)
+      description: |
+        Cancels a confirmed guest booking using `bookingCode` + `email`.
+        - **Eligibility policy (rechecked atomically on confirmation):**
+          1. Booking `status` is `confirmed`.
+          2. Showtime `status` is `on_sale`.
+          3. No ticket in the booking has been checked in (`status = used`).
+          4. Current time is at least **120 minutes** before `showtime.startTime`.
+        - **Effects:** booking transitions to `cancelled`, tickets transition to `cancelled`, `showtime_seats` return to `available`, a 100% simulated refund is requested via `POST /internal/refunds` (`reason = booking_cancelled`), and cancellation/refund emails are dispatched.
+        - **Idempotent:** requires `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestBookingCredential"
+            example:
+              bookingCode: "CB7K3M9P"
+              email: "guest08@example.test"
+      responses:
+        "200":
+          description: Booking cancelled and refund initiated/completed
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingCancellationResponse"
+              example:
+                data:
+                  bookingCode: "CB7K3M9P"
+                  status: cancelled
+                  cancelledAt: "2026-11-30T04:00:00.000Z"
+                  refundStatus: pending
+                  refundedAmount: 245000
+                  totalAmount: 245000
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Cancellation disallowed by policy or idempotency payload mismatch (`CANCELLATION_NOT_ALLOWED`, `IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                cutoffPassed:
+                  summary: Less than 120 minutes before showtime start
+                  value:
+                    error:
+                      code: CANCELLATION_NOT_ALLOWED
+                      message: Booking cannot be cancelled within 120 minutes of showtime start
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                ticketUsed:
+                  summary: At least one ticket already checked in
+                  value:
+                    error:
+                      code: CANCELLATION_NOT_ALLOWED
+                      message: Booking cannot be cancelled because a ticket has already been used
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ---------- Payment Service & Webhook (Internal Server-to-Server) ----------
+  /internal/payments:
+    servers:
+      - url: "{paymentApiUrl}/api/v1"
+        description: Payment Service API v1 (internal)
+        variables:
+          paymentApiUrl:
+            default: http://localhost:3002
+    post:
+      tags: [Payment Service & Webhook (Internal)]
+      operationId: internalCreatePayment
+      summary: Create a simulated payment transaction in Payment Service (Core → Payment)
+      description: |
+        Called server-to-server by Core API when handling `POST /bookings/{bookingId}/payments`.
+        - Authenticated via timing-safe `X-Api-Key` (or service JWT).
+        - Idempotent on `Idempotency-Key` (stored in `payments.idempotency_key`).
+        - Payment Service processes asynchronously and posts the outcome to Core's `POST /internal/webhooks/payments` (`payment.succeeded`, `payment.failed`, or `payment.expired`).
+      security:
+        - ServiceApiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalCreatePaymentRequest"
+            example:
+              bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+              method: mock_card
+              totalAmount: 245000
+              expiresAt: "2026-11-30T03:07:00.000Z"
+      responses:
+        "202":
+          description: Payment transaction created in `pending` state
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/InternalPaymentRecord"
+              example:
+                data:
+                  id: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  method: mock_card
+                  totalAmount: 245000
+                  status: pending
+                  createdAt: "2026-11-30T03:02:15.000Z"
+                  expiresAt: "2026-11-30T03:07:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InternalAuthError"
+        "409":
+          description: Payment deadline already passed (`HOLD_EXPIRED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: HOLD_EXPIRED
+                  message: Payment expiresAt is already in the past
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Idempotency-Key reused with different payload (`IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: IDEMPOTENCY_KEY_CONFLICT
+                  message: Idempotency-Key was already used with a different bookingId or amount
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /internal/refunds:
+    servers:
+      - url: "{paymentApiUrl}/api/v1"
+        description: Payment Service API v1 (internal)
+        variables:
+          paymentApiUrl:
+            default: http://localhost:3002
+    post:
+      tags: [Payment Service & Webhook (Internal)]
+      operationId: internalCreateRefund
+      summary: Initiate a refund in Payment Service (Core → Payment)
+      description: |
+        Called server-to-server by Core API in two scenarios:
+        1. Guest/Customer cancels an eligible booking (`reason: "booking_cancelled"`, UC08).
+        2. A `payment.succeeded` webhook arrives after `paymentDueAt` (`reason: "payment_expired"`, late-webhook reconciliation).
+        - Each payment can be refunded at most 100% total (`409 REFUND_ALREADY_COMPLETED`).
+        - If a refund fails, Core may auto-retry with a new `Idempotency-Key` only after receiving `refund.failed`.
+        - Payment Service delivers outcome via `POST /internal/webhooks/payments` (`refund.succeeded` or `refund.failed`).
+      security:
+        - ServiceApiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalCreateRefundRequest"
+            examples:
+              bookingCancelled:
+                summary: Refund due to policy-compliant cancellation
+                value:
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  totalAmount: 245000
+                  reason: booking_cancelled
+              latePaymentExpired:
+                summary: Auto-refund due to late payment webhook after hold expiry
+                value:
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d99"
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b99"
+                  totalAmount: 245000
+                  reason: payment_expired
+      responses:
+        "202":
+          description: Refund transaction accepted
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/InternalRefundRecord"
+              example:
+                data:
+                  id: "f1a2b3c4-5d6e-4f7a-8b9c-0d1e2f3a4b01"
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  totalAmount: 245000
+                  reason: booking_cancelled
+                  status: pending
+                  createdAt: "2026-11-30T04:00:01.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InternalAuthError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Payment already fully refunded (`REFUND_ALREADY_COMPLETED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: REFUND_ALREADY_COMPLETED
+                  message: Payment has already been refunded 100%
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "422":
+          description: Idempotency payload mismatch (`IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: IDEMPOTENCY_KEY_CONFLICT
+                  message: Idempotency-Key was already used with different refund parameters
+                  details: []
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /internal/webhooks/payments:
+    post:
+      tags: [Payment Service & Webhook (Internal)]
+      operationId: handlePaymentWebhook
+      summary: Receive HMAC-signed payment/refund outcome webhook (Payment → Core – UC23)
+      description: |
+        Called server-to-server by Payment Service to report asynchronous payment or refund outcomes.
+        - **Security (Brief §3.1):** Core verifies `X-Webhook-Signature = hex(HMAC-SHA256(WEBHOOK_SECRET, "${X-Webhook-Timestamp}.${rawBody}"))` using timing-safe comparison, and rejects requests whose `X-Webhook-Timestamp` deviates by more than **5 minutes** (`401 WEBHOOK_TIMESTAMP_EXPIRED`).
+        - **Idempotency & Replay Protection:** `eventId` is stored as Primary Key in `payment_events`. Re-delivering an already processed `eventId` returns `200 OK` with `duplicate: true` without re-issuing tickets or re-triggering refunds.
+        - **State transitions on Core:**
+          - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat, dispatches `booking_confirmation` email.
+          - `payment.succeeded` (**late**, after `expiresAt`): `booking → expired` (`payment_id = NULL`, `paid_at = NULL`), no tickets issued, triggers `POST /internal/refunds` (`reason = payment_expired`), dispatches `booking_payment_expired` email.
+          - `payment.failed`: records failure; booking stays `pending_payment` so user can retry while hold is valid.
+          - `payment.expired`: `booking → expired`, `seat_hold → expired`, `showtime_seats → available`.
+          - `refund.succeeded` / `refund.failed`: updates `bookings.refund_status` & `refunded_amount`, dispatches `refund_confirmation` email on success.
+      parameters:
+        - name: X-Webhook-Timestamp
+          in: header
+          required: true
+          description: Unix epoch seconds (UTC) when the webhook was signed. Rejected if older/newer than 300 seconds (5 minutes).
+          schema:
+            type: string
+            pattern: "^[0-9]{10}$"
+            examples: ["1796007821"]
+        - name: X-Webhook-Signature
+          in: header
+          required: true
+          description: Hex-encoded `HMAC-SHA256(WEBHOOK_SECRET, "<timestamp>.<rawRequestBody>")`.
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{64}$"
+            examples: ["a3f1c9e8d2b40765f12a98c3e4d5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentWebhookPayload"
+            examples:
+              paymentSucceeded:
+                summary: Payment succeeded
+                value:
+                  eventId: "ev010000-0000-4000-8000-000000000001"
+                  eventType: payment.succeeded
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  refundId: null
+                  totalAmount: 245000
+                  failureCode: null
+                  occurredAt: "2026-11-30T03:03:40.000Z"
+              paymentFailed:
+                summary: Payment rejected by mock gateway
+                value:
+                  eventId: "ev020000-0000-4000-8000-000000000002"
+                  eventType: payment.failed
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d91"
+                  refundId: null
+                  totalAmount: 245000
+                  failureCode: "PAYMENT_FAILED"
+                  occurredAt: "2026-11-30T03:03:10.000Z"
+              refundSucceeded:
+                summary: Refund completed (cancellation or late payment)
+                value:
+                  eventId: "ev140000-0000-4000-8000-000000000014"
+                  eventType: refund.succeeded
+                  bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                  paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
+                  refundId: "f1a2b3c4-5d6e-4f7a-8b9c-0d1e2f3a4b01"
+                  totalAmount: 245000
+                  failureCode: null
+                  occurredAt: "2026-11-30T04:01:00.000Z"
+      responses:
+        "200":
+          description: Webhook verified and processed (or safely ignored if duplicate `eventId`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/WebhookAckResponse"
+              examples:
+                processed:
+                  summary: Normal event processed
+                  value:
+                    data:
+                      eventId: "ev010000-0000-4000-8000-000000000001"
+                      received: true
+                      duplicate: false
+                      action: booking_confirmed
+                      processedAt: "2026-11-30T03:03:41.000Z"
+                duplicateIgnored:
+                  summary: Duplicate eventId ignored idempotently
+                  value:
+                    data:
+                      eventId: "ev010000-0000-4000-8000-000000000001"
+                      received: true
+                      duplicate: true
+                      action: ignored_duplicate
+                      processedAt: "2026-11-30T03:03:41.000Z"
+                latePaymentRefunded:
+                  summary: Late payment.succeeded after hold deadline; auto-refund triggered
+                  value:
+                    data:
+                      eventId: "ev130000-0000-4000-8000-000000000013"
+                      received: true
+                      duplicate: false
+                      action: expired_and_refund_triggered
+                      processedAt: "2026-11-30T03:07:10.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Invalid HMAC signature or stale timestamp (`WEBHOOK_SIGNATURE_INVALID`, `WEBHOOK_TIMESTAMP_EXPIRED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalidSignature:
+                  summary: HMAC signature verification failed
+                  value:
+                    error:
+                      code: WEBHOOK_SIGNATURE_INVALID
+                      message: Webhook HMAC signature does not match payload
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                timestampExpired:
+                  summary: Webhook timestamp exceeds 5-minute tolerance window
+                  value:
+                    error:
+                      code: WEBHOOK_TIMESTAMP_EXPIRED
+                      message: Webhook timestamp is outside the allowed 5-minute window
+                      details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    BookingTokenAuth:
+      type: apiKey
+      in: header
+      name: X-Booking-Token
+      description: |
+        Opaque random token issued on `POST /showtimes/{showtimeId}/holds` proving guest ownership of the hold and resulting booking.
+        Stored only as a hash on the backend (`seat_holds.hold_token_hash`).
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token (15-minute TTL) used by authenticated customers instead of `X-Booking-Token`.
+    ServiceApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`).
+
+  headers:
+    XRequestId:
+      description: Unique request identifier propagated across services for log correlation.
+      required: true
+      schema:
+        type: string
+        format: uuid
+        examples: ["b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11"]
+    RetryAfter:
+      description: Seconds to wait before retrying after a `429 RATE_LIMITED` response.
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        examples: [60]
+    CacheControlNoStore:
+      description: Prevents intermediary and browser caching of personal or booking lookup data.
+      required: true
+      schema:
+        type: string
+        enum: ["no-store"]
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      description: 1-based page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Items per page (1–100). Values above 100 return `400 VALIDATION_ERROR`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Client-generated UUID v4 scoped to `(owner, endpoint, key)` and retained for 24 hours.
+        Re-sending with the same payload returns the original result; reusing with a different payload returns `422 IDEMPOTENCY_KEY_CONFLICT`.
+      schema:
+        type: string
+        format: uuid
+        examples: ["2f4c1a9e-7b30-4e55-8a1d-9c6b0e3d7f41"]
+
+  responses:
+    BadRequest:
+      description: Validation or query error (`VALIDATION_ERROR`, `INVALID_QUERY`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request payload failed validation
+              details:
+                - field: contact.email
+                  code: invalid_email
+                  message: Must be a valid email address
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    Unauthenticated:
+      description: Missing or malformed authentication credential (`UNAUTHENTICATED`, `TOKEN_EXPIRED`, `TOKEN_INVALID`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Missing X-Booking-Token or Authorization header
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    InternalAuthError:
+      description: Missing or invalid internal service API key (`INVALID_API_KEY`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INVALID_API_KEY
+              message: Invalid or missing X-Api-Key header
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    NotFound:
+      description: Resource does not exist, is ineligible, or does not belong to caller (`NOT_FOUND` – IDOR-safe)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: NOT_FOUND
+              message: Requested resource was not found
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    RateLimited:
+      description: Too many requests (`RATE_LIMITED`)
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: RATE_LIMITED
+              message: Too many requests; please retry later
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    UpstreamUnavailable:
+      description: Downstream payment or notification service unavailable (`UPSTREAM_UNAVAILABLE`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UPSTREAM_UNAVAILABLE
+              message: Payment service is temporarily unavailable
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    UpstreamTimeout:
+      description: Downstream service timed out (`UPSTREAM_TIMEOUT`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UPSTREAM_TIMEOUT
+              message: Payment service did not respond in time
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    InternalError:
+      description: Unexpected internal server error (`INTERNAL_ERROR`, never leaks stack traces or SQL)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected internal error occurred
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+
+  schemas:
+    # ---------- Common & Enums ----------
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          examples: [1]
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+          examples: [20]
+        totalItems:
+          type: integer
+          minimum: 0
+          examples: [42]
+        totalPages:
+          type: integer
+          minimum: 0
+          examples: [3]
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - INVALID_QUERY
+        - UNAUTHENTICATED
+        - TOKEN_EXPIRED
+        - TOKEN_INVALID
+        - INVALID_API_KEY
+        - WEBHOOK_SIGNATURE_INVALID
+        - WEBHOOK_TIMESTAMP_EXPIRED
+        - FORBIDDEN
+        - NOT_FOUND
+        - PAYLOAD_TOO_LARGE
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - UPSTREAM_UNAVAILABLE
+        - UPSTREAM_TIMEOUT
+        - SEAT_ALREADY_HELD
+        - SEAT_ALREADY_BOOKED
+        - HOLD_EXPIRED
+        - HOLD_ALREADY_USED
+        - BOOKING_ALREADY_PAID
+        - PAYMENT_IN_PROGRESS
+        - PRICE_CHANGED
+        - REFUND_ALREADY_COMPLETED
+        - SHOWTIME_NOT_ON_SALE
+        - SEAT_NOT_SELECTABLE
+        - ORPHAN_SEAT_NOT_ALLOWED
+        - SEAT_LIMIT_EXCEEDED
+        - COMBO_NOT_AVAILABLE
+        - COMBO_QUANTITY_EXCEEDED
+        - IDEMPOTENCY_KEY_CONFLICT
+        - CANCELLATION_NOT_ALLOWED
+
+    ErrorDetail:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          examples: ["seatIds[1]"]
+        code:
+          type: string
+          examples: ["seat_held"]
+        message:
+          type: string
+          examples: ["Seat A04 is held"]
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              $ref: "#/components/schemas/ErrorCode"
+            message:
+              type: string
+              description: English diagnostic message for developers/logs. FE maps `code` to Vietnamese UI text.
+            details:
+              type: array
+              items:
+                $ref: "#/components/schemas/ErrorDetail"
+            requestId:
+              type: string
+              format: uuid
+
+    MovieFormat:
+      type: string
+      enum: ["2D", "3D", "IMAX"]
+
+    MovieStatus:
+      type: string
+      enum: [active, inactive]
+
+    TimeSlot:
+      type: string
+      enum: [morning, afternoon, evening, night]
+
+    ShowtimeStatus:
+      type: string
+      enum: [scheduled, on_sale, closed, started, completed]
+
+    SeatType:
+      type: string
+      enum: [standard, vip, couple]
+
+    SeatStatus:
+      type: string
+      enum: [available, held, booked]
+
+    SeatHoldStatus:
+      type: string
+      enum: [active, consumed, expired, released]
+
+    BookingStatus:
+      type: string
+      enum: [pending_payment, confirmed, cancelled, expired]
+
+    PaymentMethod:
+      type: string
+      enum: [mock_card, mock_wallet]
+
+    PaymentStatus:
+      type: string
+      enum: [pending, succeeded, failed, expired]
+
+    RefundStatus:
+      type: string
+      enum: [none, pending, succeeded, failed]
+
+    RefundReason:
+      type: string
+      enum: [booking_cancelled, payment_expired]
+
+    WebhookEventType:
+      type: string
+      enum:
+        - payment.succeeded
+        - payment.failed
+        - payment.expired
+        - refund.succeeded
+        - refund.failed
+
+    TicketStatus:
+      type: string
+      enum: [issued, used, cancelled]
+
+    # ---------- Catalog ----------
+    Genre:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: ["Khoa học viễn tưởng"]
+
+    MovieSummary:
+      type: object
+      required: [id, title, posterUrl, durationMinutes, ageClassification, genres]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          examples: ["Hành trình giữa các vì sao"]
+        posterUrl:
+          type: ["string", "null"]
+          examples: ["/posters/m01.jpg"]
+        durationMinutes:
+          type: integer
+          minimum: 1
+          examples: [125]
+        ageClassification:
+          type: ["string", "null"]
+          examples: ["T13"]
+        genres:
+          type: array
+          items:
+            $ref: "#/components/schemas/Genre"
+
+    MovieDetail:
+      type: object
+      required:
+        - id
+        - title
+        - synopsis
+        - durationMinutes
+        - posterUrl
+        - ageClassification
+        - trailerUrl
+        - status
+        - genres
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        synopsis:
+          type: string
+        durationMinutes:
+          type: integer
+          minimum: 1
+        posterUrl:
+          type: ["string", "null"]
+        ageClassification:
+          type: ["string", "null"]
+        trailerUrl:
+          type: ["string", "null"]
+          format: uri
+        status:
+          $ref: "#/components/schemas/MovieStatus"
+        genres:
+          type: array
+          items:
+            $ref: "#/components/schemas/Genre"
+
+    Cinema:
+      type: object
+      required: [id, name, address]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: ["Cinema Quận 1"]
+        address:
+          type: string
+          examples: ["Quận 1, TP. Hồ Chí Minh"]
+
+    AuditoriumRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples: ["Phòng 01"]
+
+    ShowtimeSeatPrice:
+      type: object
+      required: [seatType, priceAmount]
+      properties:
+        seatType:
+          $ref: "#/components/schemas/SeatType"
+        priceAmount:
+          type: integer
+          minimum: 0
+          examples: [75000]
+
+    ShowtimeSummary:
+      type: object
+      required:
+        - id
+        - movie
+        - cinema
+        - auditorium
+        - format
+        - startTime
+        - endTime
+        - status
+        - priceFromAmount
+        - availableSeats
+      properties:
+        id:
+          type: string
+          format: uuid
+        movie:
+          type: object
+          required: [id, title, posterUrl, durationMinutes, ageClassification]
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            posterUrl:
+              type: ["string", "null"]
+            durationMinutes:
+              type: integer
+              minimum: 1
+            ageClassification:
+              type: ["string", "null"]
+        cinema:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        auditorium:
+          $ref: "#/components/schemas/AuditoriumRef"
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/ShowtimeStatus"
+        priceFromAmount:
+          type: integer
+          minimum: 0
+          description: Lowest active ticket price (VND) for this showtime's format.
+        availableSeats:
+          type: integer
+          minimum: 0
+          description: Count of currently available physical seats.
+
+    ShowtimeDetail:
+      type: object
+      required:
+        - id
+        - movie
+        - cinema
+        - auditorium
+        - format
+        - startTime
+        - endTime
+        - status
+        - seatPrices
+        - availableSeats
+        - totalSeats
+      properties:
+        id:
+          type: string
+          format: uuid
+        movie:
+          type: object
+          required: [id, title, posterUrl, durationMinutes, ageClassification]
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            posterUrl:
+              type: ["string", "null"]
+            durationMinutes:
+              type: integer
+              minimum: 1
+            ageClassification:
+              type: ["string", "null"]
+        cinema:
+          $ref: "#/components/schemas/Cinema"
+        auditorium:
+          $ref: "#/components/schemas/AuditoriumRef"
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/ShowtimeStatus"
+        seatPrices:
+          type: array
+          description: Active ticket prices (VND) by seat type for this showtime's format.
+          items:
+            $ref: "#/components/schemas/ShowtimeSeatPrice"
+        availableSeats:
+          type: integer
+          minimum: 0
+        totalSeats:
+          type: integer
+          minimum: 1
+
+    ShowtimeSnapshot:
+      type: object
+      required: [id, movieTitle, cinemaName, auditoriumName, format, startTime]
+      properties:
+        id:
+          type: string
+          format: uuid
+        movieTitle:
+          type: string
+        cinemaName:
+          type: string
+        auditoriumName:
+          type: string
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        startTime:
+          type: string
+          format: date-time
+
+    # ---------- Seats & Holds ----------
+    SeatMapItem:
+      type: object
+      required:
+        - id
+        - rowLabel
+        - seatNumber
+        - label
+        - rowPosition
+        - columnPosition
+        - type
+        - capacity
+        - priceAmount
+        - status
+        - heldByMe
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Physical seat ID (`seats.id`), used when submitting `seatIds` to hold endpoints.
+        rowLabel:
+          type: string
+        seatNumber:
+          type: string
+        label:
+          type: string
+          description: Concatenation of `rowLabel` + `seatNumber`.
+        rowPosition:
+          type: integer
+          minimum: 1
+        columnPosition:
+          type: integer
+          minimum: 1
+          description: 1-based grid column coordinate (`couple` seat occupies `columnPosition` and `columnPosition + 1`).
+        type:
+          $ref: "#/components/schemas/SeatType"
+        capacity:
+          type: integer
+          enum: [1, 2]
+        priceAmount:
+          type: integer
+          minimum: 0
+          description: Current ticket price in integer VND (for `couple`, covers the whole pair).
+        status:
+          $ref: "#/components/schemas/SeatStatus"
+        heldByMe:
+          type: boolean
+          description: "`true` only when `status` is `held` and the seat belongs to the caller's active hold."
+
+    SeatMapResponse:
+      type: object
+      required: [showtimeId, showtimeStatus, auditorium, rows, columns, seats]
+      properties:
+        showtimeId:
+          type: string
+          format: uuid
+        showtimeStatus:
+          $ref: "#/components/schemas/ShowtimeStatus"
+        auditorium:
+          $ref: "#/components/schemas/AuditoriumRef"
+        rows:
+          type: integer
+          minimum: 1
+        columns:
+          type: integer
+          minimum: 1
+        seats:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeatMapItem"
+
+    SeatHoldRequest:
+      type: object
+      required: [seatIds]
+      properties:
+        seatIds:
+          type: array
+          minItems: 1
+          maxItems: 8
+          description: Array of `seats.id` UUIDs. Duplicates are deduplicated silently; sum of `capacity` must be ≤ 8.
+          items:
+            type: string
+            format: uuid
+
+    HeldSeat:
+      type: object
+      required: [id, label, type, capacity, priceAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        type:
+          $ref: "#/components/schemas/SeatType"
+        capacity:
+          type: integer
+          enum: [1, 2]
+        priceAmount:
+          type: integer
+          minimum: 0
+
+    SeatHoldCreated:
+      type: object
+      required:
+        - id
+        - showtimeId
+        - status
+        - bookingToken
+        - seats
+        - totalCapacity
+        - seatsAmount
+        - createdAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        showtimeId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SeatHoldStatus"
+        bookingToken:
+          type: ["string", "null"]
+          description: Non-null opaque token for guests (returned once on creation); `null` for authenticated customers.
+        seats:
+          type: array
+          items:
+            $ref: "#/components/schemas/HeldSeat"
+        totalCapacity:
+          type: integer
+          minimum: 1
+          maximum: 8
+        seatsAmount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Hold expiration (`createdAt + 7 minutes`, capped at `showtime.startTime`).
+
+    SeatHoldDetail:
+      type: object
+      required:
+        - id
+        - status
+        - showtime
+        - seats
+        - totalCapacity
+        - seatsAmount
+        - createdAt
+        - expiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/SeatHoldStatus"
+        showtime:
+          $ref: "#/components/schemas/ShowtimeSnapshot"
+        seats:
+          type: array
+          items:
+            $ref: "#/components/schemas/HeldSeat"
+        totalCapacity:
+          type: integer
+          minimum: 1
+          maximum: 8
+        seatsAmount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    # ---------- Combos ----------
+    Combo:
+      type: object
+      required: [id, name, description, priceAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: ["string", "null"]
+        priceAmount:
+          type: integer
+          minimum: 0
+
+    # ---------- Bookings & Payments ----------
+    BookingContact:
+      type: object
+      required: [fullName, email, phone]
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        phone:
+          type: string
+          pattern: "^0[0-9]{9,10}$"
+          description: Vietnamese mobile/landline number (10–11 digits starting with 0).
+
+    MaskedContact:
+      type: object
+      required: [fullName, email, phone]
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+
+    BookingComboInput:
+      type: object
+      required: [comboId, quantity]
+      properties:
+        comboId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10
+
+    BookingComboItem:
+      type: object
+      required: [comboId, name, quantity, unitAmount, lineAmount]
+      properties:
+        comboId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 10
+        unitAmount:
+          type: integer
+          minimum: 0
+        lineAmount:
+          type: integer
+          minimum: 0
+
+    CreateBookingRequest:
+      type: object
+      required: [holdId, contact, combos]
+      properties:
+        holdId:
+          type: string
+          format: uuid
+        contact:
+          $ref: "#/components/schemas/BookingContact"
+        combos:
+          type: array
+          default: []
+          description: Selected combos (empty array `[]` if none selected).
+          items:
+            $ref: "#/components/schemas/BookingComboInput"
+        expectedTotalAmount:
+          type: integer
+          minimum: 0
+          description: Optional client-displayed total (VND); if server total differs, BE returns `409 PRICE_CHANGED`.
+
+    CreatePaymentRequest:
+      type: object
+      required: [method]
+      properties:
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+
+    PaymentInitiation:
+      type: object
+      required: [paymentId, bookingId, method, status, totalAmount, expiresAt, instructions]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        totalAmount:
+          type: integer
+          minimum: 0
+        expiresAt:
+          type: string
+          format: date-time
+          description: Equal to `booking.paymentDueAt` (inherited from `seat_holds.expires_at`).
+        instructions:
+          type: ["string", "null"]
+          description: Payment instructions if any (`null` for v1 simulated gateway).
+
+    PaymentSummary:
+      type: object
+      required: [id, method, status, failureCode]
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        failureCode:
+          type: ["string", "null"]
+
+    TicketDetail:
+      type: object
+      required: [id, qrToken, seatLabel, status, issuedAt, checkedInAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        qrToken:
+          type: string
+          description: Opaque QR credential (`tickets.qr_token`, contains no PII). FE renders QR from this string.
+        seatLabel:
+          type: string
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+        issuedAt:
+          type: string
+          format: date-time
+        checkedInAt:
+          type: ["string", "null"]
+          format: date-time
+
+    BookingDetail:
+      type: object
+      required:
+        - id
+        - bookingCode
+        - status
+        - showtime
+        - seats
+        - combos
+        - seatsAmount
+        - combosAmount
+        - totalAmount
+        - contact
+        - payment
+        - refundStatus
+        - refundedAmount
+        - tickets
+        - paymentDueAt
+        - paidAt
+        - cancelledAt
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+          pattern: "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$"
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        showtime:
+          $ref: "#/components/schemas/ShowtimeSnapshot"
+        seats:
+          type: array
+          items:
+            $ref: "#/components/schemas/HeldSeat"
+        combos:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingComboItem"
+        seatsAmount:
+          type: integer
+          minimum: 0
+        combosAmount:
+          type: integer
+          minimum: 0
+        totalAmount:
+          type: integer
+          minimum: 0
+        contact:
+          $ref: "#/components/schemas/BookingContact"
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentSummary"
+            - type: "null"
+        refundStatus:
+          $ref: "#/components/schemas/RefundStatus"
+        refundedAmount:
+          type: integer
+          minimum: 0
+        tickets:
+          type: array
+          description: Populated with 1 ticket per booked seat (1 per couple seat) when `confirmed` (or `cancelled`). Empty `[]` while `pending_payment` or `expired`.
+          items:
+            $ref: "#/components/schemas/TicketDetail"
+        paymentDueAt:
+          type: string
+          format: date-time
+          description: Absolute payment deadline equal to `seat_holds.expires_at`.
+        paidAt:
+          type: ["string", "null"]
+          format: date-time
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    GuestBookingCredential:
+      type: object
+      required: [bookingCode, email]
+      properties:
+        bookingCode:
+          type: string
+          pattern: "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$"
+          description: 8-character uppercase booking code (excludes ambiguous `0, O, 1, I, L`).
+        email:
+          type: string
+          format: email
+          maxLength: 254
+
+    LookupTicketItem:
+      type: object
+      required: [seatLabel, status]
+      description: Public ticket check-in status (intentionally omits `qrToken`).
+      properties:
+        seatLabel:
+          type: string
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+
+    BookingLookupResponse:
+      type: object
+      required:
+        - bookingCode
+        - status
+        - showtime
+        - seats
+        - combos
+        - totalAmount
+        - contact
+        - refundStatus
+        - refundedAmount
+        - tickets
+        - canCancel
+        - paidAt
+        - cancelledAt
+      properties:
+        bookingCode:
+          type: string
+        status:
+          type: string
+          enum: [confirmed, cancelled]
+        showtime:
+          type: object
+          required: [movieTitle, cinemaName, auditoriumName, format, startTime]
+          properties:
+            movieTitle:
+              type: string
+            cinemaName:
+              type: string
+            auditoriumName:
+              type: string
+            format:
+              $ref: "#/components/schemas/MovieFormat"
+            startTime:
+              type: string
+              format: date-time
+        seats:
+          type: array
+          items:
+            type: object
+            required: [label, type, capacity]
+            properties:
+              label:
+                type: string
+              type:
+                $ref: "#/components/schemas/SeatType"
+              capacity:
+                type: integer
+                enum: [1, 2]
+        combos:
+          type: array
+          items:
+            type: object
+            required: [name, quantity, unitAmount, lineAmount]
+            properties:
+              name:
+                type: string
+              quantity:
+                type: integer
+                minimum: 1
+              unitAmount:
+                type: integer
+                minimum: 0
+              lineAmount:
+                type: integer
+                minimum: 0
+        totalAmount:
+          type: integer
+          minimum: 0
+        contact:
+          $ref: "#/components/schemas/MaskedContact"
+        refundStatus:
+          $ref: "#/components/schemas/RefundStatus"
+        refundedAmount:
+          type: integer
+          minimum: 0
+        tickets:
+          type: array
+          description: Check-in status per seat without `qrToken`.
+          items:
+            $ref: "#/components/schemas/LookupTicketItem"
+        canCancel:
+          type: boolean
+          description: Server-computed eligibility for cancellation according to policy.
+        paidAt:
+          type: ["string", "null"]
+          format: date-time
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
+
+    BookingCancellationResponse:
+      type: object
+      required: [bookingCode, status, cancelledAt, refundStatus, refundedAmount, totalAmount]
+      properties:
+        bookingCode:
+          type: string
+        status:
+          type: string
+          enum: [cancelled]
+        cancelledAt:
+          type: string
+          format: date-time
+        refundStatus:
+          type: string
+          enum: [pending, succeeded]
+        refundedAmount:
+          type: integer
+          minimum: 0
+        totalAmount:
+          type: integer
+          minimum: 0
+
+    # ---------- Internal Payment Service & Webhook ----------
+    InternalCreatePaymentRequest:
+      type: object
+      required: [bookingId, method, totalAmount, expiresAt]
+      properties:
+        bookingId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        totalAmount:
+          type: integer
+          minimum: 1
+        expiresAt:
+          type: string
+          format: date-time
+
+    InternalPaymentRecord:
+      type: object
+      required: [id, bookingId, method, totalAmount, status, createdAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PaymentMethod"
+        totalAmount:
+          type: integer
+          minimum: 1
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    InternalCreateRefundRequest:
+      type: object
+      required: [paymentId, bookingId, totalAmount, reason]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        totalAmount:
+          type: integer
+          minimum: 1
+        reason:
+          $ref: "#/components/schemas/RefundReason"
+
+    InternalRefundRecord:
+      type: object
+      required: [id, paymentId, totalAmount, reason, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        totalAmount:
+          type: integer
+          minimum: 1
+        reason:
+          $ref: "#/components/schemas/RefundReason"
+        status:
+          type: string
+          enum: [pending, succeeded, failed]
+        createdAt:
+          type: string
+          format: date-time
+
+    PaymentWebhookPayload:
+      type: object
+      required: [eventId, eventType, bookingId, paymentId, refundId, totalAmount, failureCode, occurredAt]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Unique event ID stored as PK in `payment_events` for idempotency and replay protection.
+        eventType:
+          $ref: "#/components/schemas/WebhookEventType"
+        bookingId:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        refundId:
+          type: ["string", "null"]
+          format: uuid
+          description: Non-null only for `refund.succeeded` and `refund.failed`.
+        totalAmount:
+          type: integer
+          minimum: 0
+        failureCode:
+          type: ["string", "null"]
+          description: Non-null on `payment.failed` or `refund.failed`.
+        occurredAt:
+          type: string
+          format: date-time
+
+    WebhookAckResponse:
+      type: object
+      required: [eventId, received, duplicate, action, processedAt]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        received:
+          type: boolean
+        duplicate:
+          type: boolean
+        action:
+          type: string
+          enum:
+            - booking_confirmed
+            - payment_failed_recorded
+            - booking_expired
+            - expired_and_refund_triggered
+            - refund_succeeded_recorded
+            - refund_failed_recorded
+            - ignored_duplicate
+        processedAt:
+          type: string
+          format: date-time
