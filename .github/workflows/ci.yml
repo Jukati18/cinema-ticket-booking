@@ -41,7 +41,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: docker compose up -d --build --wait --wait-timeout 180
+      - run: docker compose up -d postgres --wait --wait-timeout 90
+      - run: docker compose build
+      - run: docker compose run --rm api npm run db:migrate
+      - run: docker compose up -d --wait --wait-timeout 180
       - run: |
           curl -fsS http://localhost:3001/health
           curl -fsS http://localhost:3002/health

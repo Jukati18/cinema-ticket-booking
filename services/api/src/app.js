@@ -1,21 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
 import express from 'express';
+import helmet from 'helmet';
+import pinoHttp from 'pino-http';
+import { env } from './config/env.js';
+import { db } from './db/client.js';
+import { AuthRepository } from './repositories/auth.repository.js';
+import { createAuthRouter } from './routes/auth.routes.js';
 import healthRouter from './routes/health.routes.js';
+import { AuthService } from './services/auth.service.js';
+import { ApiError, errorBody } from './utils/api-error.js';
+import { logger } from './utils/logger.js';
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
+  const appLogger = options.logger ?? logger;
+  const authService = options.authService ?? new AuthService(new AuthRepository(db));
+
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(helmet());
+  app.use(
+    pinoHttp({
+      logger: appLogger,
+      genReqId: (req, res) => {
+        const requestId = req.headers['x-request-id']?.slice(0, 128) || randomUUID();
+        res.setHeader('X-Request-Id', requestId);
+        return requestId;
+      },
+    }),
+  );
+  app.use(
+    cors({
+      credentials: true,
+      origin(origin, callback) {
+        if (!origin || env.AUTH_ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+        return callback(new ApiError(403, 'INVALID_ORIGIN', 'Origin is not allowed'));
+      },
+    }),
+  );
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
 
   app.use('/health', healthRouter);
+  app.use('/auth', createAuthRouter(authService));
 
-  app.use((_req, res) => {
-    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
+  app.use((req, res) => {
+    const error = new ApiError(404, 'NOT_FOUND', 'Route not found');
+    res.status(error.status).json(errorBody(error, req.id));
   });
 
   // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
-    console.error(err);
-    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Internal server error' } });
+  app.use((err, req, res, _next) => {
+    let normalized = err;
+    if (err.type === 'entity.too.large') normalized = new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+    if (err.type === 'entity.parse.failed') normalized = new ApiError(400, 'VALIDATION_ERROR', 'Request body contains invalid JSON');
+    if (!(normalized instanceof ApiError)) {
+      req.log.error({ err: normalized }, 'Unhandled request error');
+      normalized = new ApiError(500, 'INTERNAL_ERROR', 'Internal server error');
+    }
+    res.status(normalized.status).json(errorBody(normalized, req.id));
   });
 
   return app;
