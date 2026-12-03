@@ -1,0 +1,27 @@
+import { act, render, screen } from '@testing-library/react';
+import { fireEvent } from '@testing-library/react';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, expect, it, vi } from 'vitest';
+import MovieSearch from './MovieSearch';
+import { cinemaApi } from '../lib/cinema-api';
+vi.mock('../lib/cinema-api',()=>({cinemaApi:{getMoviePage:vi.fn()}}));
+afterEach(()=>{vi.useRealTimers();vi.clearAllMocks();});
+it('debounces suggestions, aborts an obsolete query and supports keyboard selection',async()=>{
+ vi.useFakeTimers();const calls=[];
+ cinemaApi.getMoviePage.mockImplementation((filters,signal)=>new Promise(resolve=>calls.push({filters,signal,resolve})));
+ const router=createMemoryRouter([{path:'/movies',element:<MovieSearch/>},{path:'/movies/:id',element:<h1>Chi tiết đã chọn</h1>}],{initialEntries:['/movies']});
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><RouterProvider router={router}/></QueryClientProvider>);
+ const input=screen.getByRole('combobox',{name:'Tìm kiếm phim'});
+ fireEvent.change(input,{target:{value:'Go'}});
+ await act(async()=>{await vi.advanceTimersByTimeAsync(299);});expect(calls).toHaveLength(0);
+ await act(async()=>{await vi.advanceTimersByTimeAsync(1);});expect(calls).toHaveLength(1);
+ fireEvent.change(input,{target:{value:'Ngày'}});
+ await act(async()=>{await vi.advanceTimersByTimeAsync(300);});expect(calls[0].signal.aborted).toBe(true);expect(calls).toHaveLength(2);
+ await act(async()=>{calls[1].resolve({data:[{id:'new-id',title:'Ngày Con Còn Mẹ',posterUrl:'/movie.jpg'}],meta:{totalItems:1}});await vi.advanceTimersByTimeAsync(1);});
+ await act(async()=>{calls[0].resolve({data:[{id:'old-id',title:'Godzilla'}]});await vi.advanceTimersByTimeAsync(1);});
+ expect(screen.queryByRole('option',{name:'Godzilla'})).not.toBeInTheDocument();expect(screen.getByRole('option',{name:'Ngày Con Còn Mẹ'})).toBeVisible();
+ fireEvent.keyDown(input,{key:'ArrowDown'});expect(input).toHaveAttribute('aria-activedescendant');fireEvent.keyDown(input,{key:'Enter'});
+ expect(router.state.location.pathname).toBe('/movies/new-id');
+});
