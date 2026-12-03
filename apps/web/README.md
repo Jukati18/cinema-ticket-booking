@@ -1,6 +1,6 @@
 # Frontend khách hàng
 
-React 19 + Vite, JavaScript/JSX, React Router 8 Data Router, TanStack Query 5, Tailwind 4, shadcn/ui Button, Context/useReducer, react-hook-form và zod 4.
+React + Vite, JavaScript/JSX, React Router, TanStack Query, Tailwind, react-hook-form và zod. SCRUM-33/34 bổ sung catalog và luồng đặt vé theo [api-conventions.md](../../docs/api/api-conventions.md), đặc biệt mục 3–6.
 
 ## Chạy local
 
@@ -11,44 +11,56 @@ npm ci --prefix apps/web
 npm run dev --prefix apps/web
 ```
 
-Mở http://localhost:5173. Mặc định là mock, không cần backend/PostgreSQL. Phim và poster là minh họa, không thu tiền/gửi email. Dùng contact giả (an@example.com).
+Mở http://localhost:5173/movies. Mặc định dùng mock; không cần PostgreSQL hoặc backend. /admin/movies là trang demo Admin của nhóm, không thuộc phạm vi thay đổi UI khách hàng này.
 
-Vite đọc root `.env` bằng envDir `../..`. Không cần .env để dùng mock mặc định. VITE_DATA_SOURCE=mock và VITE_API_URL được mô tả ở root .env.example. Không nhúng bí mật trong VITE_* hoặc commit .env.
+Vite đọc biến môi trường từ root .env. Đặt VITE_DATA_SOURCE=mock hoặc api và VITE_API_URL=http://localhost:3001, rồi khởi động lại Vite. Base URL tự thêm /api/v1 đúng một lần. Chế độ api dùng fetch thật; backend hiện chưa được triển khai đầy đủ và chưa có OpenAPI v1 trong main để kiểm tra tương thích toàn hệ thống. Không đưa bí mật vào VITE_*.
 
-## Route
+## SCRUM-33
 
-| Route | Nội dung |
+- Ô tìm kiếm ở header gợi ý từ hai ký tự, debounce 300 ms. Query dùng AbortSignal để hủy/bỏ phản hồi cũ. Lên/xuống chọn, Enter mở chi tiết, Escape đóng; có trạng thái chờ, rỗng và lỗi/thử lại.
+- Danh sách phim phân trang 5 phim/trang. q, status và page nằm trong URL; thay bộ lọc đưa về trang 1. Banner và đặt vé nhanh độc lập với trang kết quả.
+- Lịch chiếu lọc movieId, cinemaId, date, format và timeSlot trước phân trang 20 suất/trang. timeSlot gồm morning, afternoon, evening, night theo giờ Asia/Ho_Chi_Minh. Tải lại trang giữ điều kiện URL; định dạng mới dùng 2D, 3D và IMAX theo hợp đồng thay vì các nhãn marketing cũ.
+- Wire DTO trả { data, meta }, UUID, startTime/endTime UTC có hậu tố Z. Adapter chuyển thành view model cho giao diện cũ; giờ và ngày trên giao diện được định dạng lại theo Việt Nam.
+
+## SCRUM-34
+
+1. GET /showtimes/{id}/seats lấy ID ghế và giá từ hệ thống.
+2. POST /showtimes/{id}/holds chỉ gửi seatIds dạng UUID. Token trả về được tách ngay vào booking-session.js và lưu theo holdId trong sessionStorage của tab.
+3. POST /bookings gửi holdId, contact và combos (comboId, quantity) với Idempotency-Key riêng. Mã giảm giá chỉ dùng trong demo. Backend/mock quyết định số tiền cuối.
+4. POST /bookings/{id}/payments gửi { method } và Idempotency-Key dạng UUID trong header. Gửi lại cùng thao tác giữ cùng key; sau payment failed, nút Thử lại tạo key mới. Nếu tạo booking xong nhưng khởi tạo payment lỗi, checkout giữ ID vừa tạo trong bộ nhớ để không tạo booking mới.
+5. GET /bookings/{id} có X-Booking-Token, polling mỗi 2 giây tối đa 30 giây. Dừng khi terminal, payment succeeded/failed hoặc lỗi. Hết 30 giây vẫn hiển thị đang chờ, không suy ra thất bại; Kiểm tra lại mở một đợt kiểm tra có cùng giới hạn.
+6. Lỗi hiển thị qua error.code → tiếng Việt. Không render error.message hoặc details[].message của server. Validation field dựa vào đường dẫn contact.*; giữ requestId cho việc truy vết. Xung đột tải lại sơ đồ ghế; HOLD_EXPIRED chặn checkout/reset draft; BOOKING_ALREADY_PAID chuyển tới kết quả.
+
+Checkout dùng GET /holds/{id} để khôi phục lượt giữ còn hạn sau khi tải lại cùng tab. Sau khi frontend nhận kết quả cuối, phiên đặt chỗ được dọn và kết quả đã đọc tiếp tục hiển thị trong phiên hiện tại.
+
+Tra cứu POST /bookings/lookup dùng bookingCode + email, trả snapshot đã che contact và không cấp token mới. Mock lưu dữ liệu nghiệp vụ mô phỏng trong sessionStorage của tab để kiểm tra lookup sau refresh; đây không phải backend thật. Trong sản phẩm thật, dữ liệu nghiệp vụ và kiểm tra quyền nằm trên server.
+
+## Cấu trúc triển khai
+
+| File | Vai trò |
 |---|---|
-| /, /movies | Chọn phim/suất; tìm tên qua query q |
-| /booking/:showtimeId/seats | Ghế thường/VIP/đôi; giữ ghế |
-| /booking/:showtimeId/checkout?hold=... | Form guest và đếm ngược |
-| /bookings/:bookingId/result | Poll pending và kết quả |
-| /lookup | Tra cứu mã đặt chỗ + số điện thoại, chạy mock cùng phiên tab |
-| /login, /register, /profile | Trang rỗng dành cho sprint sau |
-| /admin | Trang rỗng để Lộc tiếp quản |
-| Route khác | Không tìm thấy |
+| src/lib/http.js | Base /api/v1, envelope, 204, hủy/timeout, mã lỗi và requestId |
+| src/lib/cinema-api.js | API facade và chuyển DTO sang view model |
+| src/lib/booking-session.js | Phiên giữ ghế theo tab, idempotency key và lựa chọn combo |
+| src/lib/api-errors.js | Bản dịch mã lỗi an toàn |
+| src/mocks/contract.js | Mock transport có endpoint, envelope, UUID, quyền sở hữu và idempotency |
+| src/mocks/cinema.js | Dữ liệu/nghiệp vụ giả lập cũ, chỉ dùng phía mock transport |
+| src/mocks/fixture-ids.js | UUID fixture xác định; không dùng để sinh token hay hash bảo mật |
+| src/components/MovieSearch.jsx | Autocomplete có bàn phím và chống phản hồi cũ |
+| src/components/ShowtimeSchedule.jsx | Bộ lọc và phân trang lịch chiếu |
+| src/features/booking/use-booking-status.js | Polling có giới hạn, kiểm tra lại thủ công |
 
-## Tổ chức code và state
+## Hợp đồng API và chế độ demo
 
-- routes/router.jsx: route objects, layout, lazy routes.
-- pages/: màn hình; không gọi fetch trực tiếp.
-- lib/cinema-api.js: adapter; lib/http.js: envelope/lỗi/timeout.
-- mocks/cinema.js: fixture, hold và payment giả lập trong sessionStorage một tab.
-- features/booking/: reducer, provider và schema form.
-- components/ui/button.jsx: sinh bằng shadcn CLI, chỉnh token và kích thước chạm.
-- components/SeatMap.jsx và BookingParts.jsx: sơ đồ, tiến trình, tóm tắt, timer, loading/error.
+Frontend dùng conventions v1.0 và OpenAPI Guest Booking trên main làm mốc tích hợp.
 
-TanStack Query giữ server state; URL giữ bộ lọc/ID; Context giữ draft; react-hook-form giữ input. Refresh checkout đọc lại hold theo ID, không coi Context là bằng chứng quyền sở hữu. Cơ chế guest authorization thật chưa có, cần chốt với BE.
-
-## Thử các tình huống
-
-Sơ đồ hiện nhận layout tọa độ theo phòng: lối đi dọc/ngang, cửa vào/ra, ô trống không có ghế. Thử show-1-1, show-2-1, show-3-1 để xem ba bố cục khác nhau. Ghế đôi hiển thị một ô rộng có tim (E1–2), chọn/bỏ chọn cả cặp. Mobile cuộn trong sơ đồ để giữ nguyên vị trí vật lý.
-
-Cập nhật: chọn combo ở trang ghế, điều chỉnh số lượng; chọn MoMo/VNPAY/thẻ nội địa/thẻ quốc tế ở checkout. Sau khi gửi form, mở /bookings/:id/payment để xem QR demo hoặc màn mô phỏng thẻ. Bấm mô phỏng thành công/thất bại để chuyển sang kết quả. QR không chứa tài khoản nhận tiền, không dùng để chuyển tiền thật. Các dòng mô tả bản cũ chưa có combo bên dưới đã được thay thế.
-
-Chọn phim/suất → chọn ghế → Tiếp tục → nhập thông tin → Thanh toán giả lập → chờ xác nhận.
-
-Mở “Tình huống chạy thử” tại sơ đồ để thử xung đột ghế hoặc hold 8 giây. Ở checkout có lựa chọn thanh toán thất bại. Các điều khiển này chỉ có ở mock, không gửi qua adapter API thật.
+- Dùng pending_payment/booked ở wire theo ví dụ mục 6 của conventions; view model giữ pending/sold để không đổi toàn bộ UI.
+- Metadata bổ sung của phim và layout chi tiết của phòng là phần mở rộng demo. UI hỗ trợ tọa độ ghế từ API v1.
+- GET /combos lấy danh sách combo toàn hệ thống với meta. Checkout gọi GET /holds/{id} khi cần khôi phục lượt giữ ghế.
+- DELETE /holds/{id} giải phóng lượt giữ đang hoạt động.
+- Thanh toán gửi mock_card hoặc mock_wallet. Mã GIAM20K và endpoint /demo/... dành cho chế độ mock.
+- Kết quả đặt vé tạo QR từ qrToken của từng vé. Tra cứu công khai hiển thị snapshot đã che thông tin và hỗ trợ yêu cầu hủy khi canCancel là true.
+- Xác minh tích hợp API thật khi backend có các endpoint nghiệp vụ tương ứng. Hoàn tiền trong mock là trạng thái giả lập.
 
 ## Kiểm tra
 
@@ -57,19 +69,7 @@ npm run lint --prefix apps/web
 npm test --prefix apps/web
 npm run build --prefix apps/web
 cd apps/web
-npx playwright install chromium
-npx playwright test
+npx playwright test --workers=3
 ```
 
-Playwright tự mở dev server. Đây là E2E mock local, chưa thay thế kiểm thử toàn hệ thống bằng Docker Compose/API thật của Lộc.
-
-## Bàn giao
-
-Giao diện khách hàng hiện được chuyển sang thiết kế CineVibe lấy trực tiếp qua MCP Stitch. [Nguồn màn hình, token và giới hạn](../../docs/report/stitch-customer-ui.md). CSS: src/stitch.css; ảnh local: public/stitch; font được self-host. Admin/Staff và các tính năng sprint sau chưa triển khai.
-
-- SCRUM-22: [use case/user story](../../docs/report/scrum-22-catalog-customer.md), còn chờ template/review nhóm.
-- SCRUM-23: khung SPA, router, UI, query/reducer và cấu hình adapter.
-- SCRUM-24: bốn màn hình mock và nhánh lỗi. Chưa nối backend/payment/notification.
-- [Đề xuất giao tiếp FE–BE](../../docs/api/frontend-backend-proposal.md): endpoint, gửi/nhận, lỗi, quyết định cần chốt và file cần sửa khi tích hợp.
-
-Chưa triển khai autocomplete/filter đầy đủ, auth, hủy vé hoặc email QR. Combo, tra cứu và chọn phương thức thanh toán hiện chạy bằng mock; chưa nối hệ thống thật. SeatMap demo là phòng đều 8 ghế/hàng; cần layout DTO cho phòng thật. Cần chốt guest auth, bước payment và phục hồi idempotency qua refresh trước khi dùng API thật.
+Unit/component test kiểm tra debounce và hủy phản hồi cũ, UUID/envelope/filter, header quyền sở hữu, khôi phục lượt giữ ghế trong cùng tab, payment retry/idempotency, thông báo theo code và thời hạn polling thực tế. E2E kiểm tra tìm kiếm, URL/phân trang, khung giờ, các phương thức mock, combo, promo demo, lookup bằng email và khôi phục lượt giữ ghế sau refresh. Test Admin của nhóm vẫn chạy trong bộ test chung.

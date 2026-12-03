@@ -9,7 +9,7 @@ export function getRoomLayout(showtimeId) {
    const column=n-1+(n>4?2:0)+(n>8?2:0);
    if(label==='G'){
     if(n%2===0)continue;
-    cells.push({kind:'seat',row,column,columnSpan:2,seatIds:[`G${n}`,`G${n+1}`]});
+    cells.push({kind:'seat',row,column,columnSpan:2,seatIds:[`G${n}–G${n+1}`]});
    }else cells.push({kind:'seat',row,column,seatIds:[`${label}${n}`]});
   }
  });
