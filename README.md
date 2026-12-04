@@ -10,7 +10,7 @@ The system consists of one React SPA and three Express services that communicate
 | SPA (React + Vite) | `apps/web` | 5173 | Customer, admin and staff UI |
 | Core service | `services/api` | 3001 | Movies, cinemas, showtimes, seats, bookings, auth, reports (DB `cinema_core`) |
 | Payment service | `services/payment` | 3002 | Simulated payments, HMAC-signed webhooks (DB `cinema_payment`) |
-| Notification service | `services/notification` | 3003 | E-ticket emails with QR codes |
+| Notification service | `services/notification` | 3003 | Booking confirmation emails through SMTP/Mailpit |
 | PostgreSQL 17 | (Docker) | 5432 | Each service reads/writes only its own database |
 | Mailpit | (Docker) | 1025 / 8025 | Fake inbox, view emails at http://localhost:8025 |
 
@@ -96,7 +96,7 @@ Each package has its own `package.json` and `package-lock.json`; run `npm run li
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every Pull Request and push to `main`:
 1. `lint-and-test`: lint and test each package (4-package matrix).
-2. `compose-smoke`: `docker compose up --wait`, then calls `/health` on the 3 services and the SPA.
+2. `compose-smoke`: starts the stack, calls all health endpoints, sends one booking confirmation email, and verifies it in Mailpit.
 
 ## Team conventions
 
