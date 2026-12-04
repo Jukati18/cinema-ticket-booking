@@ -25,5 +25,6 @@ Each module file contains the use cases and user stories of that module. Use cas
 | `UC09.docx` | Project team | UC09 - Register | See document |
 | `UC10.docx` | Project team | UC10 - Login | See document |
 | `SCRUM-19_Authentication_Notification_Reporting_Check-in_Use_Cases_User_Stories.docx` | Project team | Authentication, notification, reporting and check-in | See document |
+| [admin-operation.md](requirements/admin-operation.md) | Phan Thành Lộc (M5) | UC14, UC17 (UI data: UC13, UC15, UC16, UC18–UC21) | US22, US26 |
 
 Templates are in `requirements/templates/`. Use them for every new use case and user story.
