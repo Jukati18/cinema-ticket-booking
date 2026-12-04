@@ -1,20 +1,115 @@
-import { request } from './http';
-import { mockApi } from '../mocks/cinema';
-export const isMock = import.meta.env.VITE_DATA_SOURCE !== 'api';
-// Provisional endpoints: review docs/api/frontend-backend-proposal.md before switching.
-const realApi = {
- updateHoldPromo: (id,promoCode) => request(`/holds/${encodeURIComponent(id)}/promotion`, {method:'PATCH',body:JSON.stringify({promoCode})}),
- getCinemas: () => request('/cinemas'),
-  getCombos: () => request('/combos'),
-  lookupBooking: ({ reference, phone }) => request('/bookings/lookup', { method: 'POST', body: JSON.stringify({ reference, phone }) }),
-  getMovies: () => request('/movies'),
-  getShowtimes: (movieId) => request(`/showtimes${movieId ? `?movieId=${encodeURIComponent(movieId)}` : ''}`),
-  getShowtime: (id) => request(`/showtimes/${encodeURIComponent(id)}`),
-  getSeats: (id) => request(`/showtimes/${encodeURIComponent(id)}/seats`),
-  getHold: (id) => request(`/holds/${encodeURIComponent(id)}`),
-  createHold: ({ showtimeId, seatIds, comboItems }) => request('/holds', { method: 'POST', body: JSON.stringify({ showtimeId, seatIds, comboItems }) }),
-  releaseHold: (id) => request(`/holds/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  createBooking: ({ holdId, contact, idempotencyKey, paymentMethod }) => request('/bookings', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ holdId, contact, paymentMethod }) }),
-  getBooking: (id) => request(`/bookings/${encodeURIComponent(id)}`),
+import { ApiError, createRequester } from './http';
+import { mockTransport } from '../mocks/contract';
+import { bookingSession } from './booking-session';
+import { bookingShowtime } from './booking-dto';
+export const isMock=import.meta.env.VITE_DATA_SOURCE!=='api';
+const read=createRequester(isMock?mockTransport:undefined);
+const enc=encodeURIComponent;
+const query=params=>new URLSearchParams(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=='')).toString();
+const movieView=movie=>({...movie,ageRating:movie.ageClassification??movie.ageRating});
+const showView=s=>({...s,movie:movieView(s.movie),movieId:s.movie.id,cinemaId:s.cinema.id,cinemaName:s.cinema.name,roomId:s.auditorium.id,roomName:s.auditorium.name,startsAt:s.startTime});
+const comboView=c=>({...c,id:c.comboId||c.id,price:c.unitAmount??c.priceAmount,image:c.imageUrl});
+const terminal=new Map();
+const showsById=new Map();
+const failedPayments=new Set();
+function bookingView(b){
+ const draft=bookingSession.draft(b.id)||{};
+ const showtime=bookingShowtime(b.showtime,draft.showtime||showsById.get(b.showtime.id));
+ const view={...b,reference:b.bookingCode,status:b.status==='pending_payment'?'pending':b.status,paymentStatus:b.payment?.status||'pending',seatIds:b.seats.map(s=>s.label),combos:b.combos.map(comboView),
+  showtime,movie:showtime.movie,expiresAt:b.paymentDueAt,paymentMethod:draft.paymentMethod||b.demo?.paymentMethod||(b.payment?.method==='mock_wallet'?'momo':'card'),scenario:b.demo?.scenario||draft.scenario,
+  discountAmount:b.demo?.discountAmount||0,promoCode:b.demo?.promoCode||'',subtotalAmount:b.demo?.subtotalAmount??b.totalAmount};
+ if(view.paymentStatus==='failed')failedPayments.add(b.id);
+ if(b.id&&['confirmed','cancelled','expired'].includes(view.status)){terminal.set(b.id,view);bookingSession.forget(b.id);}
+ return view;
+}
+function auth(id){const token=bookingSession.token(id);if(!token)throw new ApiError('NOT_FOUND');return {'X-Booking-Token':token};}
+async function page(path,params,signal){return read(`${path}?${query(params)}`,{signal});}
+async function all(path,params={},signal){
+ const first=await page(path,{...params,page:1,pageSize:100},signal);
+ if(!first.meta)throw new ApiError('INVALID_RESPONSE');
+ const pages=await Promise.all(Array.from({length:Math.max(0,first.meta.totalPages-1)},(_,i)=>page(path,{...params,page:i+2,pageSize:100},signal)));
+ return [...first.data,...pages.flatMap(p=>p.data)];
+}
+export const cinemaApi={
+ async getMoviePage(params={},signal){const response=await page('/movies',params,signal);return {...response,data:response.data.map(movieView)};},
+ async getShowtimePage(params={},signal){const response=await page('/showtimes',params,signal);return {...response,data:response.data.map(showView)};},
+ async getMovies(){return (await all('/movies')).map(movieView);},
+ async getMovie(id,signal){return movieView((await read(`/movies/${enc(id)}`,{signal})).data);},
+ async getCinemas(){return all('/cinemas');},
+ async getCombos(){return (await all('/combos')).map(comboView);},
+ async getShowtimes(movieId,signal){return (await all('/showtimes',movieId?{movieId}:{},signal)).map(showView);},
+ async getShowtime(id){const view=showView((await read(`/showtimes/${enc(id)}`)).data);showsById.set(id,view);return view;},
+ async getSeats(id){
+  const {data}=await read(`/showtimes/${enc(id)}/seats`);
+  const seats=data.seats.map(s=>({...s,id:s.label,row:s.rowLabel,number:s.seatNumber,apiId:s.id,status:s.status==='booked'?'sold':s.status,price:s.priceAmount}));
+  seatMaps.set(id,seats);
+  return {...data,seats};
+ },
+ async createHold({showtimeId,seatIds,comboItems=[],promoCode='',scenario='success'}){
+  const map=seatMaps.get(showtimeId)||[];
+  const ids=seatIds.map(id=>map.find(s=>s.id===id)?.apiId);if(!ids.length||ids.some(id=>!id))throw new ApiError('INVALID_SEATS');
+  const showtime=await cinemaApi.getShowtime(showtimeId);
+  const menu=await cinemaApi.getCombos(showtime.cinemaId);
+  const {data}=await read(`/showtimes/${enc(showtimeId)}/holds`,{method:'POST',headers:isMock?{'X-Demo-Scenario':scenario}:{},body:JSON.stringify({seatIds:ids})});
+  const hold={id:data.id,showtimeId,showtime,seatIds:data.seats.map(s=>s.label),seats:data.seats,seatAmount:data.seatsAmount,expiresAt:data.expiresAt,comboItems,combos:[],promoCode,totalAmount:data.seatsAmount,subtotalAmount:data.seatsAmount,discountAmount:0};
+  bookingSession.rememberHold(hold,data.bookingToken);
+  hold.combos=comboItems.map(line=>({...menu.find(c=>c.id===line.comboId),quantity:line.quantity}));
+  hold.subtotalAmount=hold.seatAmount+hold.combos.reduce((sum,c)=>sum+c.price*c.quantity,0);hold.discountAmount=isMock&&promoCode==='GIAM20K'?Math.min(20000,hold.subtotalAmount):0;hold.totalAmount=hold.subtotalAmount-hold.discountAmount;
+  bookingSession.saveHold(hold);
+  return hold;
+ },
+ async getHold(id){
+  const hold=bookingSession.hold(id);
+  if(hold){
+   if(Date.parse(hold.expiresAt)>Date.now())return {...hold};
+   bookingSession.forget(id);
+   throw new ApiError('HOLD_EXPIRED');
+  }
+  if(!bookingSession.token(id))throw new ApiError('HOLD_EXPIRED');
+  let data;
+  try {
+   ({data}=await read(`/holds/${enc(id)}`,{headers:auth(id)}));
+  } catch(error) {
+   if(error.code==='HOLD_EXPIRED'||error.status===404)bookingSession.forget(id);
+   throw error;
+  }
+  if(data.status!=='active'||!(Date.parse(data.expiresAt)>Date.now())){
+   bookingSession.forget(id);
+   throw new ApiError('HOLD_EXPIRED');
+  }
+  const showtimeId=data.showtime.id;
+  const showtime=await cinemaApi.getShowtime(showtimeId);
+  const {comboItems=[],promoCode=''}=bookingSession.selection(id);
+  const menu=comboItems.length?await cinemaApi.getCombos():[];
+  const combos=comboItems.flatMap(line=>{const item=menu.find(entry=>entry.id===line.comboId);return item?[{...item,quantity:line.quantity}]:[];});
+  const subtotalAmount=data.seatsAmount+combos.reduce((sum,line)=>sum+line.price*line.quantity,0);
+  const discountAmount=isMock&&promoCode==='GIAM20K'?Math.min(20000,subtotalAmount):0;
+  const restored={id,showtimeId,showtime,seatIds:data.seats.map(s=>s.label),seats:data.seats,seatAmount:data.seatsAmount,expiresAt:data.expiresAt,comboItems:comboItems.filter(line=>combos.some(item=>item.id===line.comboId)),combos,promoCode,subtotalAmount,discountAmount,totalAmount:subtotalAmount-discountAmount};
+  bookingSession.saveHold(restored);
+  return {...restored};
+ },
+ async updateHoldPromo(id,promoCode){const hold=await cinemaApi.getHold(id);if(!isMock||promoCode&&promoCode!=='GIAM20K')throw new ApiError('INVALID_PROMO');hold.discountAmount=promoCode?Math.min(20000,hold.subtotalAmount):0;hold.promoCode=promoCode;hold.totalAmount=hold.subtotalAmount-hold.discountAmount;bookingSession.saveHold(hold);return hold;},
+ async releaseHold(id){if(bookingSession.token(id))await read(`/holds/${enc(id)}`,{method:'DELETE',headers:auth(id)});bookingSession.forget(id);},
+ async createBooking({holdId,contact,paymentMethod,scenario}){
+  const hold=await cinemaApi.getHold(holdId);
+  const {data}=await read('/bookings',{method:'POST',headers:{...auth(holdId),'Idempotency-Key':bookingSession.bookingKey(holdId),...(isMock?{'X-Demo-Scenario':scenario,'X-Demo-Promo':hold.promoCode}:{})},body:JSON.stringify({holdId,contact,combos:hold.comboItems||[]})});
+  bookingSession.linkBooking(holdId,data.id);bookingSession.draft(data.id,{paymentMethod,scenario,showtime:hold.showtime});return bookingView(data);
+ },
+ async startPayment(id,method,{retry=false}={}){
+  const apiMethod=['card','napas'].includes(method)?'mock_card':'mock_wallet';
+  if(retry&&failedPayments.has(id)){bookingSession.retryPayment(id);failedPayments.delete(id);}
+  return (await read(`/bookings/${enc(id)}/payments`,{method:'POST',headers:{...auth(id),'Idempotency-Key':bookingSession.paymentKey(id)},body:JSON.stringify({method:apiMethod})})).data;
+ },
+ async getBooking(id,signal){if(terminal.has(id))return terminal.get(id);return bookingView((await read(`/bookings/${enc(id)}`,{headers:auth(id),signal})).data);},
+ async completePayment(id,succeeded){if(!isMock)throw new ApiError('FORBIDDEN');return (await read(`/demo/bookings/${enc(id)}/outcome`,{method:'POST',headers:auth(id),body:JSON.stringify({succeeded})})).data;},
+ async cancelGuestBooking({reference,email},key){
+  const {data}=await read('/bookings/cancellation',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({bookingCode:reference,email})});
+  return data;
+ },
+ async lookupBooking({reference,email}){
+  const {data}=await read('/bookings/lookup',{method:'POST',body:JSON.stringify({bookingCode:reference,email})});
+  // Lookup displays a masked snapshot without granting a new owner token.
+  return bookingView(data);
+ },
 };
-export const cinemaApi = isMock ? mockApi : realApi;
+const seatMaps=new Map();

@@ -107,6 +107,12 @@ paths:
             minLength: 2
             maxLength: 100
           example: "Hành trình"
+        - name: releaseStatus
+          in: query
+          description: Filter active movies by release status before pagination.
+          required: false
+          schema:
+            $ref: "#/components/schemas/MovieReleaseStatus"
         - name: sort
           in: query
           description: Allow-listed sort fields (`title`, `-title`). Unknown fields return `400 INVALID_QUERY`.
@@ -142,6 +148,7 @@ paths:
                     posterUrl: "/posters/m01.jpg"
                     durationMinutes: 125
                     ageClassification: "T13"
+                    releaseStatus: now_showing
                     genres:
                       - id: "22222222-2222-4222-8222-222222222202"
                         name: "Khoa học viễn tưởng"
@@ -197,6 +204,7 @@ paths:
                   ageClassification: "T13"
                   trailerUrl: "https://www.youtube.com/watch?v=example"
                   status: active
+                  releaseStatus: now_showing
                   genres:
                     - id: "22222222-2222-4222-8222-222222222202"
                       name: "Khoa học viễn tưởng"
@@ -241,6 +249,7 @@ paths:
                   - id: "33333333-3333-4333-8333-333333333301"
                     name: "Cinema Quận 1"
                     address: "Quận 1, TP. Hồ Chí Minh"
+                    city: "TP. Hồ Chí Minh"
                   - id: "33333333-3333-4333-8333-333333333302"
                     name: "Cinema Quận 7"
                     address: "Quận 7, TP. Hồ Chí Minh"
@@ -419,6 +428,7 @@ paths:
                     id: "33333333-3333-4333-8333-333333333301"
                     name: "Cinema Quận 1"
                     address: "Quận 1, TP. Hồ Chí Minh"
+                    city: "TP. Hồ Chí Minh"
                   auditorium:
                     id: "44444444-4444-4444-8444-444444444401"
                     name: "Phòng 01"
@@ -1021,6 +1031,8 @@ paths:
       description: |
         Creates a `pending_payment` booking from an active hold, recalculates and snapshots authoritative seat/combo prices,
         and sets `paymentDueAt = hold.expiresAt` (does **not** extend the countdown).
+        - **Promotion:** the optional `promoCode` is validated by the server. The server calculates and snapshots the applied code and discount, capped at the seat and combo subtotal. An unknown, expired, or ineligible code returns `422 INVALID_PROMO` without creating a booking.
+        - `totalAmount = seatsAmount + combosAmount - discountAmount`. Payment and any refund use the final booking amount. When provided, `expectedTotalAmount` includes the discount.
         - Does **not** carry payment `method`; payment is initiated in `POST /bookings/{bookingId}/payments`.
         - **Idempotent:** repeating the same `Idempotency-Key` with the same body returns the original booking; same key with a different body returns `422 IDEMPOTENCY_KEY_CONFLICT`.
         - **One booking per hold:** attempting to create a second booking for the same hold with a different key returns `409 HOLD_ALREADY_USED`.
@@ -1145,7 +1157,7 @@ paths:
                           message: "Updated totalAmount is 255000"
                       requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
         "422":
-          description: Business rule violation (`SHOWTIME_NOT_ON_SALE`, `COMBO_NOT_AVAILABLE`, `COMBO_QUANTITY_EXCEEDED`, `IDEMPOTENCY_KEY_CONFLICT`)
+          description: Business rule violation (`SHOWTIME_NOT_ON_SALE`, `COMBO_NOT_AVAILABLE`, `COMBO_QUANTITY_EXCEEDED`, `INVALID_PROMO`, `IDEMPOTENCY_KEY_CONFLICT`)
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
@@ -1172,6 +1184,17 @@ paths:
                       code: IDEMPOTENCY_KEY_CONFLICT
                       message: Idempotency-Key was already used with a different request payload
                       details: []
+                      requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+                invalidPromo:
+                  summary: Promotion code cannot be applied
+                  value:
+                    error:
+                      code: INVALID_PROMO
+                      message: Promotion code is unknown, expired, or ineligible
+                      details:
+                        - field: promoCode
+                          code: invalid_promo
+                          message: Select a valid promotion code or continue without one
                       requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
         "500":
           $ref: "#/components/responses/InternalError"
@@ -2239,6 +2262,7 @@ components:
         - BOOKING_ALREADY_PAID
         - PAYMENT_IN_PROGRESS
         - PRICE_CHANGED
+        - INVALID_PROMO
         - REFUND_ALREADY_COMPLETED
         - SHOWTIME_NOT_ON_SALE
         - SEAT_NOT_SELECTABLE
@@ -2287,6 +2311,10 @@ components:
     MovieFormat:
       type: string
       enum: ["2D", "3D", "IMAX"]
+
+    MovieReleaseStatus:
+      type: string
+      enum: [now_showing, coming_soon]
 
     MovieStatus:
       type: string
@@ -2359,7 +2387,7 @@ components:
 
     MovieSummary:
       type: object
-      required: [id, title, posterUrl, durationMinutes, ageClassification, genres]
+      required: [id, title, posterUrl, durationMinutes, ageClassification, genres, releaseStatus]
       properties:
         id:
           type: string
@@ -2377,6 +2405,8 @@ components:
         ageClassification:
           type: ["string", "null"]
           examples: ["T13"]
+        releaseStatus:
+          $ref: "#/components/schemas/MovieReleaseStatus"
         genres:
           type: array
           items:
@@ -2393,6 +2423,7 @@ components:
         - ageClassification
         - trailerUrl
         - status
+        - releaseStatus
         - genres
       properties:
         id:
@@ -2414,6 +2445,8 @@ components:
           format: uri
         status:
           $ref: "#/components/schemas/MovieStatus"
+        releaseStatus:
+          $ref: "#/components/schemas/MovieReleaseStatus"
         genres:
           type: array
           items:
@@ -2421,7 +2454,7 @@ components:
 
     Cinema:
       type: object
-      required: [id, name, address]
+      required: [id, name, address, city]
       properties:
         id:
           type: string
@@ -2432,6 +2465,10 @@ components:
         address:
           type: string
           examples: ["Quận 1, TP. Hồ Chí Minh"]
+        city:
+          type: string
+          description: Province or municipality where the cinema is located.
+          examples: ["TP. Hồ Chí Minh"]
 
     AuditoriumRef:
       type: object
@@ -2856,6 +2893,17 @@ components:
           type: integer
           minimum: 0
 
+    PromoCode:
+      type: string
+      minLength: 1
+      examples: ["GIAM20K"]
+
+    DiscountAmount:
+      type: integer
+      minimum: 0
+      description: Discount applied to the booking in VND. Treat an omitted value as zero.
+      examples: [20000]
+
     CreateBookingRequest:
       type: object
       required: [holdId, contact, combos]
@@ -2871,6 +2919,9 @@ components:
           description: Selected combos (empty array `[]` if none selected).
           items:
             $ref: "#/components/schemas/BookingComboInput"
+        promoCode:
+          $ref: "#/components/schemas/PromoCode"
+          description: Optional code to apply. Omit when booking without a promotion.
         expectedTotalAmount:
           type: integer
           minimum: 0
@@ -2989,9 +3040,15 @@ components:
         combosAmount:
           type: integer
           minimum: 0
+        promoCode:
+          $ref: "#/components/schemas/PromoCode"
+          description: Applied code, omitted when no promotion was applied.
+        discountAmount:
+          $ref: "#/components/schemas/DiscountAmount"
         totalAmount:
           type: integer
           minimum: 0
+          description: Final booking amount in VND after the discount.
         contact:
           $ref: "#/components/schemas/BookingContact"
         payment:
@@ -3115,6 +3172,9 @@ components:
         totalAmount:
           type: integer
           minimum: 0
+          description: Final booking amount in VND after the discount.
+        discountAmount:
+          $ref: "#/components/schemas/DiscountAmount"
         contact:
           $ref: "#/components/schemas/MaskedContact"
         refundStatus:

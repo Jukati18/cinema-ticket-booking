@@ -1,8 +1,12 @@
 import { Heart, DoorOpen, Check, X, Hourglass } from 'lucide-react';
 import { toggleSeats } from '../features/booking/seats';
 
-// Compatibility for an API without a physical layout: never invent an aisle.
 function fallbackLayout(seats) {
+ if(seats.length&&seats.every(seat=>seat.rowPosition>0&&seat.columnPosition>0)){
+  const cells=seats.map(seat=>({kind:'seat',row:seat.rowPosition-1,column:seat.columnPosition-1,columnSpan:seat.capacity||1,seatIds:[seat.id]}));
+  const rowLabels=[...new Map(seats.map(seat=>[seat.rowPosition,{label:seat.row,row:seat.rowPosition-1}])).values()];
+  return {rows:Math.max(...seats.map(seat=>seat.rowPosition)),columns:Math.max(...cells.map(cell=>cell.column+cell.columnSpan)),rowLabels,cells};
+ }
  const labels = [...new Set(seats.map((s) => s.row))];
  const columns = Math.max(1, ...labels.map((row) => seats.filter((s) => s.row === row).length));
  return { rows: labels.length, columns, rowLabels: labels.map((label, row) => ({ label, row })), cells: labels.flatMap((label, row) => seats.filter((s) => s.row === label).map((seat, column) => ({ kind: 'seat', row, column, seatIds: [seat.id] }))) };
@@ -23,9 +27,9 @@ export default function SeatMap({ seats, layout, selected, onChange, disabled = 
   if (cell.kind !== 'seat') return null;
   const group = cell.seatIds.map((id) => seats.find((s) => s.id === id));
   if (!group.length || group.some((s) => !s)) return null;
-  const first = group[0]; const couple = group.length === 2 && group.every((s) => s.type === 'couple');
+  const first = group[0]; const couple = first.type === 'couple';
   const sold = group.some((s) => s.status === 'sold'); const held = group.some((s) => s.status === 'held');
   const unavailable = group.some((s) => s.status !== 'available'); const pressed = group.every((s) => selected.includes(s.id));
-  return <button key={cell.seatIds.join('-')} type="button" style={style} className={`seat physical-seat ${first.type} ${couple ? 'couple-pair' : ''} ${sold ? 'is-sold' : held ? 'is-held' : ''}`} disabled={disabled || unavailable} aria-label={`Ghế ${cell.seatIds.join('–')}, ${couple ? 'ghế đôi' : first.type === 'vip' ? 'VIP' : 'thường'}, ${unavailable ? 'không khả dụng' : 'còn trống'}`} aria-pressed={pressed} onClick={() => onChange(toggleSeats(selected, first, seats))}>{sold ? <X size={15} aria-hidden="true"/> : held ? <Hourglass size={13} aria-hidden="true"/> : couple ? <><Heart size={15} aria-hidden="true" /><span>{first.row}{group.map((s) => s.number).join('–')}</span>{pressed && <Check size={13} aria-hidden="true" />}</> : pressed ? <><Check size={14} aria-hidden="true" /><span className="seat-id">{first.id}</span></> : first.id}</button>;
- })}</div></div></div><p className="seat-map-hint">Khoảng trống thể hiện lối đi hoặc vị trí không đặt ghế. Trên màn hình nhỏ, vuốt ngang để xem toàn bộ phòng.</p><div className="legend"><span><i className="dot" />Ghế thường</span><span><i className="dot vip" />VIP</span><span><Heart size={13} />Ghế đôi</span><span><i className="dot selected" />Đang chọn</span><span><i className="dot unavailable" />Không khả dụng</span></div><p className="muted text-sm">Ghế đôi được chọn theo cặp. Giá hiển thị tính trên mỗi chỗ ngồi.</p></>;
+  return <button key={cell.seatIds.join('-')} type="button" style={style} className={`seat physical-seat ${first.type} ${couple ? 'couple-pair' : ''} ${sold ? 'is-sold' : held ? 'is-held' : ''}`} disabled={disabled || unavailable} aria-label={`Ghế ${cell.seatIds.join('–')}, ${couple ? 'ghế đôi' : first.type === 'vip' ? 'VIP' : 'thường'}, ${unavailable ? 'không khả dụng' : 'còn trống'}`} aria-pressed={pressed} onClick={() => onChange(toggleSeats(selected, first, seats))}>{sold ? <X size={15} aria-hidden="true"/> : held ? <Hourglass size={13} aria-hidden="true"/> : couple ? <><Heart size={15} aria-hidden="true" /><span>{group.length===1?first.id:`${first.row}${group.map((s) => s.number).join('–')}`}</span>{pressed && <Check size={13} aria-hidden="true" />}</> : pressed ? <><Check size={14} aria-hidden="true" /><span className="seat-id">{first.id}</span></> : first.id}</button>;
+ })}</div></div></div><p className="seat-map-hint">Khoảng trống thể hiện lối đi hoặc vị trí không đặt ghế. Trên màn hình nhỏ, vuốt ngang để xem toàn bộ phòng.</p><div className="legend"><span><i className="dot" />Ghế thường</span><span><i className="dot vip" />VIP</span><span><Heart size={13} />Ghế đôi</span><span><i className="dot selected" />Đang chọn</span><span><i className="dot unavailable" />Không khả dụng</span></div><p className="muted text-sm">Mỗi ghế đôi dành cho hai người. Giá ghế đôi tính cho cả cặp.</p></>;
 }
