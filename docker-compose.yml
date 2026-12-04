@@ -82,10 +82,14 @@ services:
   notification:
     build: ./services/notification
     environment:
+      NODE_ENV: development
       PORT: 3003
       SERVICE_NAME: notification
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-notification-api-key-change-me}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_FROM: ${SMTP_FROM:-Cinema Booking <no-reply@cinema.local>}
     ports:
       - "${NOTIFICATION_PORT:-3003}:3003"
     depends_on:

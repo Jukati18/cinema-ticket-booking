@@ -13,5 +13,6 @@ describe('GET /health', () => {
     const res = await request(createApp()).get('/nope');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+    expect(res.body.error.requestId).toBe(res.headers['x-request-id']);
   });
 });

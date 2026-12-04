@@ -4,16 +4,17 @@ info:
   version: 1.0.0
   description: |
     OpenAPI 3.1 specification (v1.0) covering the full **Guest Ticket Booking Flow** (UC01–UC08, UC22, UC23)
-    and the **Payment Service + Webhook** server-to-server integration:
+    and the **Payment + Notification Services** server-to-server integrations:
     1. Catalog, showtime listing & showtime details (`GET /movies`, `GET /movies/{movieId}`, `GET /cinemas`, `GET /showtimes`, `GET /showtimes/{showtimeId}`)
     2. Seat availability & temporary seat holds (`GET /showtimes/{showtimeId}/seats`, `POST /showtimes/{showtimeId}/holds`, `GET/PUT/DELETE /holds/{holdId}`)
     3. Combos (`GET /combos`)
     4. Booking creation, polling, guest lookup & cancellation (`POST /bookings`, `POST /bookings/{bookingId}/payments`, `GET /bookings/{bookingId}`, `POST /bookings/lookup`, `POST /bookings/cancellation`)
     5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
-    6. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
+    6. Booking confirmation email (`POST /internal/notifications/booking-confirmation`)
+    7. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
 
     ### Frozen Conventions (v1.0)
-    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`).
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
     - **IDs:** UUID v4 strings.
     - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
@@ -46,6 +47,8 @@ tags:
     description: Guest booking creation, payment initiation, polling, lookup, and cancellation (UC05, UC06, UC07, UC08)
   - name: Payment Service & Webhook (Internal)
     description: Server-to-server Payment Service APIs and HMAC-signed Core webhook callback (UC05, UC08, UC23)
+  - name: Notification Service (Internal)
+    description: Server-to-server booking confirmation email API (UC06)
 
 paths:
   /health:
@@ -89,6 +92,70 @@ paths:
                   status: ok
                   service: core-api
                   timestamp: "2026-11-30T03:20:00.000Z"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+   /internal/notifications/booking-confirmation:
+    servers:
+      - url: "{notificationApiUrl}/api/v1"
+        description: Notification Service API v1
+        variables:
+          notificationApiUrl:
+            default: http://localhost:3003
+            description: Base origin of the Notification Service
+    post:
+      tags: [Notification Service (Internal)]
+      operationId: sendBookingConfirmationEmail
+      summary: Send a booking confirmation email
+      description: |
+        Accepts a confirmed booking snapshot from the Core service and submits one HTML and plain-text
+        email to SMTP. A `202` response means SMTP accepted the message; it does not mean the recipient read it.
+        SCRUM-20 does not add QR attachments, persistence, retries, or idempotency.
+      security:
+        - ServiceApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationBookingConfirmationRequest"
+            example:
+              recipient:
+                email: guest08@example.test
+                fullName: Nguyễn Văn An
+              bookingCode: CB7K3M9P
+              showtime:
+                movieTitle: Bí mật thành phố
+                cinemaName: Cinema Quận 1
+                auditoriumName: Phòng 01
+                format: 2D
+                startTime: "2026-11-30T07:00:00.000Z"
+              seatLabels: [B01, B02]
+      responses:
+        "202":
+          description: Email accepted by SMTP
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/NotificationAccepted"
+              example:
+                data:
+                  status: accepted
+                  messageId: <smtp-message-id>
+                  acceptedAt: "2026-12-04T10:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InternalAuthError"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2523,6 +2590,85 @@ components:
     TicketStatus:
       type: string
       enum: [issued, used, cancelled]
+
+    # ---------- Notification Service ----------
+    NotificationRecipient:
+      type: object
+      additionalProperties: false
+      required: [email, fullName]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Recipient email; normalized to lowercase by the Notification Service.
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 100
+
+    NotificationShowtime:
+      type: object
+      additionalProperties: false
+      required: [movieTitle, cinemaName, auditoriumName, format, startTime]
+      properties:
+        movieTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        cinemaName:
+          type: string
+          minLength: 1
+          maxLength: 150
+        auditoriumName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        format:
+          type: string
+          minLength: 1
+          maxLength: 30
+        startTime:
+          type: string
+          format: date-time
+
+    NotificationBookingConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required: [recipient, bookingCode, showtime, seatLabels]
+      properties:
+        recipient:
+          $ref: "#/components/schemas/NotificationRecipient"
+        bookingCode:
+          type: string
+          pattern: "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$"
+          examples: [CB7K3M9P]
+        showtime:
+          $ref: "#/components/schemas/NotificationShowtime"
+        seatLabels:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: string
+            minLength: 1
+            maxLength: 20
+          examples: [[B01, B02]]
+
+    NotificationAccepted:
+      type: object
+      additionalProperties: false
+      required: [status, messageId, acceptedAt]
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+        messageId:
+          type: string
+          minLength: 1
+        acceptedAt:
+          type: string
+          format: date-time
 
     # ---------- Catalog ----------
     Genre:
