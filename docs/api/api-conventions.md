@@ -33,6 +33,7 @@
 | `Retry-After` | BE → FE | Sent with `429`, in seconds. |
 | `Cache-Control: no-store` | BE → FE | Sent on `GET /bookings/{id}`, `POST /bookings/lookup`, and `POST /bookings/cancellation` to prevent caching personal or booking data. |
 | `X-Api-Key` | Core → Payment | Server-to-server API key for internal endpoints (verified with timing-safe equality). |
+| `Authorization: Bearer <service token>` | Core → Payment | Alternative to `X-Api-Key`: Ed25519 JWT with `iss`, `aud=payment-service`, `scope=payments:write`, lifetime ≤ 60 seconds. |
 | `X-Webhook-Timestamp` / `X-Webhook-Signature` | Payment → Core | Unix epoch seconds (max 5-minute skew) and hex `HMAC-SHA256(WEBHOOK_SECRET, "<timestamp>.<rawBody>")` on `POST /internal/webhooks/payments`. |
 
 ### Refresh token
