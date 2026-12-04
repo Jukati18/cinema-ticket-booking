@@ -52,6 +52,14 @@ services:
       PORT: 3002
       SERVICE_NAME: payment
       DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/cinema_payment
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-local-development-payment-api-key-change-me}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-development-webhook-secret-change-me-32}
+      WEBHOOK_TARGET_URL: ${PAYMENT_WEBHOOK_TARGET_URL:-http://api:3001/api/v1/internal/webhooks/payments}
+      SERVICE_TOKEN_PUBLIC_KEY: ${SERVICE_TOKEN_PUBLIC_KEY:-}
+      SERVICE_TOKEN_ISSUER: ${SERVICE_TOKEN_ISSUER:-cinema-core}
+      SERVICE_TOKEN_AUDIENCE: ${SERVICE_TOKEN_AUDIENCE:-payment-service}
+      PAYMENT_SIMULATION_DELAY_MS: ${PAYMENT_SIMULATION_DELAY_MS:-2000}
+      PAYMENT_ALLOW_DEMO_SCENARIOS: ${PAYMENT_ALLOW_DEMO_SCENARIOS:-true}
     ports:
       - "${PAYMENT_PORT:-3002}:3002"
     depends_on:
