@@ -49,6 +49,7 @@ services:
   payment:
     build: ./services/payment
     environment:
+      NODE_ENV: ${NODE_ENV:-development}
       PORT: 3002
       SERVICE_NAME: payment
       DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/cinema_payment
