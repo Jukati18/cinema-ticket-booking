@@ -18,6 +18,9 @@ function appWith(overrides = {}) {
     register: vi.fn().mockResolvedValue({ ...user, emailVerified: false }),
     login: vi.fn().mockResolvedValue({ accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900, user }),
     refresh: vi.fn().mockResolvedValue({ accessToken: 'new-access-token', refreshToken: 'next-refresh-token', expiresIn: 900, user }),
+    authenticateAccessToken: vi.fn().mockResolvedValue({ userId: user.id, role: user.role, cinemaId: null }),
+    getProfile: vi.fn(),
+    updateProfile: vi.fn(),
     ...overrides,
   };
   return { app: createApp({ authService, logger: pino({ enabled: false }) }), authService };

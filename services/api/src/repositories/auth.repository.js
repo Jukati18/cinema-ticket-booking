@@ -7,6 +7,10 @@ export class AuthRepository {
     return this.db('users').whereRaw('lower(email) = lower(?)', [email]).first();
   }
 
+  findUserById(id) {
+    return this.db('users').where({ id }).first();
+  }
+
   async createUser(user) {
     const [created] = await this.db('users').insert(user).returning('*');
     return created;
@@ -15,6 +19,14 @@ export class AuthRepository {
   async createRefreshToken(token) {
     const [created] = await this.db('refresh_tokens').insert(token).returning('*');
     return created;
+  }
+
+  async updateProfile(userId, changes) {
+    const [updated] = await this.db('users')
+      .where({ id: userId })
+      .update({ ...changes, updated_at: this.db.fn.now() })
+      .returning('*');
+    return updated;
   }
 
   async rotateRefreshToken({ tokenHash, newTokenHash, newExpiresAt, now }) {

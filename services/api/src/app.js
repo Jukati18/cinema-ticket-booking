@@ -9,6 +9,8 @@ import { db } from './db/client.js';
 import { AuthRepository } from './repositories/auth.repository.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import healthRouter from './routes/health.routes.js';
+import { createProfileRouter } from './routes/profile.routes.js';
+import { globalRateLimit } from './middlewares/rate-limit.middleware.js';
 import { AuthService } from './services/auth.service.js';
 import { ApiError, errorBody } from './utils/api-error.js';
 import { logger } from './utils/logger.js';
@@ -44,7 +46,9 @@ export function createApp(options = {}) {
   app.use(cookieParser());
 
   app.use('/health', healthRouter);
-  app.use('/auth', createAuthRouter(authService));
+  app.use(options.globalLimiter ?? globalRateLimit());
+  app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
+  app.use('/me', createProfileRouter(authService));
 
   app.use((req, res) => {
     const error = new ApiError(404, 'NOT_FOUND', 'Route not found');

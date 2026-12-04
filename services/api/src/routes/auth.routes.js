@@ -1,21 +1,8 @@
 import { Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
 import { createAuthController } from '../controllers/auth.controller.js';
 import { env } from '../config/env.js';
-import { ApiError, errorBody } from '../utils/api-error.js';
-
-function authRateLimit() {
-  return rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    handler: (req, res) => {
-      const error = new ApiError(429, 'RATE_LIMITED', 'Too many authentication attempts');
-      res.status(error.status).json(errorBody(error, req.id));
-    },
-  });
-}
+import { authRateLimit } from '../middlewares/rate-limit.middleware.js';
+import { ApiError } from '../utils/api-error.js';
 
 function requireAllowedOrigin(req, _res, next) {
   const origin = req.get('origin');
@@ -25,10 +12,10 @@ function requireAllowedOrigin(req, _res, next) {
   return next();
 }
 
-export function createAuthRouter(authService) {
+export function createAuthRouter(authService, options = {}) {
   const router = Router();
   const controller = createAuthController(authService);
-  const limiter = authRateLimit();
+  const limiter = options.limiter ?? authRateLimit();
 
   router.post('/register', limiter, controller.register);
   router.post('/login', limiter, controller.login);

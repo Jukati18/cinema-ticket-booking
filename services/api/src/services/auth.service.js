@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import { jwtVerify, SignJWT } from 'jose';
-import { publicUserSchema } from '@cinema/shared/auth';
+import { errors, jwtVerify, SignJWT } from 'jose';
+import { profileUserSchema, publicUserSchema } from '@cinema/shared/auth';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/api-error.js';
 
@@ -19,6 +19,19 @@ export function toPublicUser(user) {
     role: user.role,
     status: user.status,
     emailVerified: Boolean(user.email_verified_at),
+  });
+}
+
+export function toProfileUser(user) {
+  return profileUserSchema.parse({
+    id: user.id,
+    email: user.email,
+    fullName: user.full_name,
+    phone: user.phone ?? null,
+    role: user.role,
+    status: user.status,
+    emailVerified: Boolean(user.email_verified_at),
+    cinemaId: user.cinema_id ?? null,
   });
 }
 
@@ -65,6 +78,47 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  async authenticateAccessToken(token) {
+    let payload;
+    try {
+      ({ payload } = await verifyAccessToken(token));
+    } catch (error) {
+      if (error instanceof errors.JWTExpired) {
+        throw new ApiError(401, 'TOKEN_EXPIRED', 'Access token has expired');
+      }
+      throw new ApiError(401, 'TOKEN_INVALID', 'Access token is invalid');
+    }
+
+    if (!payload.sub) throw new ApiError(401, 'TOKEN_INVALID', 'Access token subject is invalid');
+    const user = await this.repository.findUserById(payload.sub);
+    if (!user) throw new ApiError(401, 'TOKEN_INVALID', 'Access token user is invalid');
+    if (user.status !== 'active') throw new ApiError(403, 'ACCOUNT_INACTIVE', 'Account is not active');
+    if (!user.email_verified_at) {
+      throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Email address has not been verified');
+    }
+
+    return {
+      userId: user.id,
+      role: user.role,
+      cinemaId: user.cinema_id ?? null,
+    };
+  }
+
+  async getProfile(userId) {
+    const user = await this.repository.findUserById(userId);
+    if (!user) throw new ApiError(404, 'NOT_FOUND', 'User profile was not found');
+    return toProfileUser(user);
+  }
+
+  async updateProfile(userId, input) {
+    const changes = {};
+    if (input.fullName !== undefined) changes.full_name = input.fullName;
+    if (input.phone !== undefined) changes.phone = input.phone;
+    const user = await this.repository.updateProfile(userId, changes);
+    if (!user) throw new ApiError(404, 'NOT_FOUND', 'User profile was not found');
+    return toProfileUser(user);
   }
 
   async login(input) {

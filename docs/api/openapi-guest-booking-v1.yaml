@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Cinema Ticket Booking API – Guest Booking Flow & Payment Webhook
+  title: Cinema Ticket Booking API – Guest Booking, Authentication & Payment Webhook
   version: 1.0.0
   description: |
     OpenAPI 3.1 specification (v1.0) covering the full **Guest Ticket Booking Flow** (UC01–UC08, UC22, UC23)
@@ -10,9 +10,10 @@ info:
     3. Combos (`GET /combos`)
     4. Booking creation, polling, guest lookup & cancellation (`POST /bookings`, `POST /bookings/{bookingId}/payments`, `GET /bookings/{bookingId}`, `POST /bookings/lookup`, `POST /bookings/cancellation`)
     5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
+    6. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
 
     ### Frozen Conventions (v1.0)
-    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`).
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
     - **IDs:** UUID v4 strings.
     - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
@@ -33,6 +34,8 @@ servers:
 tags:
   - name: System
     description: Service health monitoring
+  - name: Account
+    description: Authenticated user profile and account security
   - name: Catalog
     description: Movies, cinemas, showtime schedules, and showtime details (UC01, UC02)
   - name: Seats & Holds
@@ -86,6 +89,87 @@ paths:
                   status: ok
                   service: core-api
                   timestamp: "2026-11-30T03:20:00.000Z"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /me:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    get:
+      tags: [Account]
+      operationId: getMyProfile
+      summary: Get the current user's profile
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Filtered current-user profile
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user:
+                        $ref: "#/components/schemas/ProfileUser"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Account]
+      operationId: updateMyProfile
+      summary: Update the current user's editable profile fields
+      description: "Only `fullName` and `phone` are editable. Use `phone: null` to remove the phone number."
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Updated filtered profile
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user:
+                        $ref: "#/components/schemas/ProfileUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2120,6 +2204,21 @@ components:
               message: Missing X-Booking-Token or Authorization header
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    Forbidden:
+      description: The account is inactive or does not have permission (`ACCOUNT_INACTIVE`, `EMAIL_NOT_VERIFIED`, `FORBIDDEN`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: This action is not permitted
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     InternalAuthError:
       description: Missing or invalid internal service API key (`INVALID_API_KEY`)
       headers:
@@ -2215,6 +2314,55 @@ components:
 
   schemas:
     # ---------- Common & Enums ----------
+    ProfileUser:
+      type: object
+      additionalProperties: false
+      required: [id, email, fullName, phone, role, status, emailVerified, cinemaId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phone:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: "null"
+        role:
+          type: string
+          enum: [customer, staff, manager, admin]
+        status:
+          type: string
+          enum: [active, locked, disabled]
+        emailVerified:
+          type: boolean
+        cinemaId:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: "null"
+
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phone:
+          oneOf:
+            - type: string
+              maxLength: 32
+            - type: "null"
+
     PaginationMeta:
       type: object
       required: [page, pageSize, totalItems, totalPages]
@@ -2245,6 +2393,9 @@ components:
         - UNAUTHENTICATED
         - TOKEN_EXPIRED
         - TOKEN_INVALID
+        - ACCOUNT_INACTIVE
+        - EMAIL_NOT_VERIFIED
+        - INVALID_ORIGIN
         - INVALID_API_KEY
         - WEBHOOK_SIGNATURE_INVALID
         - WEBHOOK_TIMESTAMP_EXPIRED

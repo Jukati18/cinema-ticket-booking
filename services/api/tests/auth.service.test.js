@@ -1,6 +1,6 @@
 import bcrypt from 'bcrypt';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { AuthService } from '../src/services/auth.service.js';
+import { AuthService, signAccessToken } from '../src/services/auth.service.js';
 
 const baseUser = {
   id: '4f4d9d91-5324-4f30-a54e-a73567eb8cf7',
@@ -9,6 +9,8 @@ const baseUser = {
   role: 'customer',
   status: 'active',
   email_verified_at: new Date('2026-12-01T00:00:00Z'),
+  phone: '0901234567',
+  cinema_id: null,
 };
 
 let passwordHash;
@@ -21,8 +23,10 @@ function repositoryWith(overrides = {}) {
   return {
     createUser: vi.fn(),
     findUserByEmail: vi.fn().mockResolvedValue({ ...baseUser, password_hash: passwordHash }),
+    findUserById: vi.fn().mockResolvedValue(baseUser),
     createRefreshToken: vi.fn().mockResolvedValue({}),
     rotateRefreshToken: vi.fn(),
+    updateProfile: vi.fn().mockResolvedValue(baseUser),
     ...overrides,
   };
 }
@@ -85,5 +89,54 @@ describe('AuthService', () => {
     expect(result.accessToken).toBeTruthy();
     expect(result.refreshToken).not.toBe('refresh-token');
     expect(result.user.email).toBe('an@example.com');
+  });
+
+  it('reloads current role and cinema scope when authenticating an access token', async () => {
+    const currentUser = { ...baseUser, role: 'manager', cinema_id: '1f2c27ad-b173-4eb3-9651-e889997e8514' };
+    const repository = repositoryWith({ findUserById: vi.fn().mockResolvedValue(currentUser) });
+    const token = await signAccessToken(baseUser);
+
+    await expect(new AuthService(repository).authenticateAccessToken(token)).resolves.toEqual({
+      userId: baseUser.id,
+      role: 'manager',
+      cinemaId: currentUser.cinema_id,
+    });
+  });
+
+  it.each([
+    ['locked account', { ...baseUser, status: 'locked' }, 'ACCOUNT_INACTIVE'],
+    ['missing account', null, 'TOKEN_INVALID'],
+  ])('rejects an access token for a %s', async (_label, currentUser, code) => {
+    const repository = repositoryWith({ findUserById: vi.fn().mockResolvedValue(currentUser) });
+    const token = await signAccessToken(baseUser);
+    await expect(new AuthService(repository).authenticateAccessToken(token)).rejects.toMatchObject({ code });
+  });
+
+  it('distinguishes expired and invalid access tokens', async () => {
+    const service = new AuthService(repositoryWith());
+    const expired = await signAccessToken(baseUser, { issuedAt: Math.floor(Date.now() / 1000) - 901 });
+    await expect(service.authenticateAccessToken(expired)).rejects.toMatchObject({ code: 'TOKEN_EXPIRED', status: 401 });
+    await expect(service.authenticateAccessToken('not-a-jwt')).rejects.toMatchObject({ code: 'TOKEN_INVALID', status: 401 });
+  });
+
+  it('returns and updates only public profile fields', async () => {
+    const updated = { ...baseUser, full_name: 'An Nguyen', phone: null };
+    const repository = repositoryWith({ updateProfile: vi.fn().mockResolvedValue(updated) });
+    const service = new AuthService(repository);
+
+    expect(await service.getProfile(baseUser.id)).toEqual({
+      id: baseUser.id,
+      email: baseUser.email,
+      fullName: baseUser.full_name,
+      phone: baseUser.phone,
+      role: baseUser.role,
+      status: baseUser.status,
+      emailVerified: true,
+      cinemaId: null,
+    });
+    const profile = await service.updateProfile(baseUser.id, { fullName: 'An Nguyen', phone: null });
+    expect(repository.updateProfile).toHaveBeenCalledWith(baseUser.id, { full_name: 'An Nguyen', phone: null });
+    expect(profile).toMatchObject({ fullName: 'An Nguyen', phone: null });
+    expect(profile).not.toHaveProperty('password_hash');
   });
 });

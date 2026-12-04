@@ -43,3 +43,26 @@ export const publicUserSchema = z
     emailVerified: z.boolean(),
   })
   .strict();
+
+export const profileUserSchema = z
+  .object({
+    id: z.uuid(),
+    email: emailSchema,
+    fullName: z.string().min(2).max(120),
+    phone: z.string().max(32).nullable(),
+    role: z.enum(['customer', 'staff', 'manager', 'admin']),
+    status: z.enum(['active', 'locked', 'disabled']),
+    emailVerified: z.boolean(),
+    cinemaId: z.uuid().nullable(),
+  })
+  .strict();
+
+export const updateProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.union([z.string().trim().max(32), z.null()]).optional(),
+  })
+  .strict()
+  .refine((value) => value.fullName !== undefined || value.phone !== undefined, {
+    message: 'At least one profile field is required',
+  });

@@ -1,1 +1,7 @@
-export { loginSchema, publicUserSchema, registerSchema } from './auth.schema.js';
+export {
+  loginSchema,
+  profileUserSchema,
+  publicUserSchema,
+  registerSchema,
+  updateProfileSchema,
+} from './auth.schema.js';
