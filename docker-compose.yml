@@ -30,11 +30,21 @@ services:
       retries: 10
 
   api:
-    build: ./services/api
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
     environment:
+      NODE_ENV: development
       PORT: 3001
       SERVICE_NAME: api
       DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-cinema_core}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-development-access-secret-change-me-32-chars}
+      JWT_ISSUER: ${JWT_ISSUER:-cinema-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-cinema-web}
+      ACCESS_TOKEN_TTL_SECONDS: ${ACCESS_TOKEN_TTL_SECONDS:-900}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-http://localhost:5173}
     ports:
       - "${API_PORT:-3001}:3001"
     depends_on:
@@ -83,7 +93,8 @@ services:
 
   web:
     build:
-      context: ./apps/web
+      context: .
+      dockerfile: apps/web/Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
         VITE_DATA_SOURCE: ${VITE_DATA_SOURCE:-mock}

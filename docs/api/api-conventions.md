@@ -37,7 +37,7 @@
 
 ### Refresh token
 
-The refresh token is **not** in the body or in a header. The server sets a `refreshToken` cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`). The FE calls `POST /auth/refresh` and `POST /auth/logout` with `credentials: 'include'` and cannot read this cookie.
+The refresh token is **not** in the body or in a header. The server sets a `cinema_refresh` cookie (`HttpOnly`, `SameSite=Strict`, `Path=/auth`, seven-day lifetime). `Secure` is required in production and disabled only for local HTTP development. The FE calls `POST /auth/refresh` with `credentials: 'include'` and cannot read this cookie. Logout is outside SCRUM-21.
 
 ---
 
@@ -105,6 +105,12 @@ The server **never** returns stack traces, SQL statements or database error mess
 | 401 | `TOKEN_EXPIRED` | Access token expired. The FE calls `/auth/refresh` and retries **exactly once**. |
 | 401 | `TOKEN_INVALID` | Bad signature, `iss`, `aud` or algorithm. The FE signs the user out. |
 | 401 | `REFRESH_TOKEN_REUSED` | Reuse of an old refresh token detected; the whole token family is revoked. The FE signs the user out. |
+| 401 | `INVALID_CREDENTIALS` | Login email or password is incorrect. The response does not reveal which value failed. |
+| 403 | `FORBIDDEN` | Logged in but not allowed (customer calling an admin API, manager of cinema A editing cinema B). |
+| 403 | `EMAIL_NOT_VERIFIED` | Login is blocked until the account email is verified. |
+| 403 | `ACCOUNT_INACTIVE` | The account is locked or disabled. |
+| 403 | `INVALID_ORIGIN` | A browser refresh request came from an origin outside the allow-list. |
+| 404 | `NOT_FOUND` | Resource does not exist, **or belongs to someone else** (IDOR protection; the two cases are indistinguishable). |
 | 401 | `INVALID_API_KEY` | Missing or wrong `X-Api-Key` on an internal service endpoint. |
 | 401 | `WEBHOOK_SIGNATURE_INVALID` | HMAC-SHA256 verification failed on `POST /internal/webhooks/payments`. |
 | 401 | `WEBHOOK_TIMESTAMP_EXPIRED` | `X-Webhook-Timestamp` deviates by more than 5 minutes. |
@@ -141,6 +147,16 @@ Rule for choosing the HTTP status: **409** when the current state of a resource 
 | 422 | `TICKET_ALREADY_USED` | Ticket already checked in or cancelled (check-in UI). | Show a red warning to the staff member. |
 
 > This list will grow as modules introduce new errors. Process: add the code to this table and to `ErrorCode` in OpenAPI in the same Pull Request that introduces it, and keep the zod enum in sync.
+
+### Authentication foundation (SCRUM-21)
+
+| Method + path | Success | Notes |
+|---|---|---|
+| `POST /auth/register` | `202`, `data.status = VERIFICATION_PENDING` | Accepts only `fullName`, `email`, `password`; role cannot be assigned by the client. |
+| `POST /auth/login` | `200`, access token + public user | Requires an active, email-verified account; sets `cinema_refresh`. |
+| `POST /auth/refresh` | `200`, rotated access token + public user | Reads and atomically rotates `cinema_refresh`; reuse revokes the whole family. |
+
+Access JWTs use HS256, contain `iss`, `aud`, `sub`, `iat` and `exp`, and expire after 15 minutes. SCRUM-21 does not expose logout, `/auth/me`, email verification or password reset endpoints.
 
 ---
 
