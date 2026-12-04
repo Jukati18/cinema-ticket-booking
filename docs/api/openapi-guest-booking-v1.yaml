@@ -1667,8 +1667,10 @@ paths:
         - Payment Service processes asynchronously and posts the outcome to Core's `POST /internal/webhooks/payments` (`payment.succeeded`, `payment.failed`, or `payment.expired`).
       security:
         - ServiceApiKeyAuth: []
+        - ServiceTokenAuth: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DemoScenario"
       requestBody:
         required: true
         content:
@@ -1707,6 +1709,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/InternalAuthError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: Payment deadline already passed (`HOLD_EXPIRED`)
           headers:
@@ -1760,8 +1764,10 @@ paths:
         - Payment Service delivers outcome via `POST /internal/webhooks/payments` (`refund.succeeded` or `refund.failed`).
       security:
         - ServiceApiKeyAuth: []
+        - ServiceTokenAuth: []
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DemoScenario"
       requestBody:
         required: true
         content:
@@ -1809,6 +1815,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/InternalAuthError"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -2008,6 +2016,13 @@ components:
       in: header
       name: X-Api-Key
       description: Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`).
+    ServiceTokenAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Ed25519 (`EdDSA`) service token signed by Core. Required claims: `iss`, `aud` (`payment-service`), `iat`, `exp`
+        (lifetime at most 60 seconds) and `scope` containing `payments:write`. Accepted instead of `X-Api-Key`.
 
   headers:
     XRequestId:
@@ -2062,6 +2077,14 @@ components:
         type: string
         format: uuid
         examples: ["2f4c1a9e-7b30-4e55-8a1d-9c6b0e3d7f41"]
+    DemoScenario:
+      name: X-Demo-Scenario
+      in: header
+      required: false
+      description: Development only. `failed` forces a failed outcome. Ignored unless `PAYMENT_ALLOW_DEMO_SCENARIOS=true` (never in production).
+      schema:
+        type: string
+        enum: [success, failed]
 
   responses:
     BadRequest:
@@ -2110,6 +2133,21 @@ components:
             error:
               code: INVALID_API_KEY
               message: Invalid or missing X-Api-Key header
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    Forbidden:
+      description: Service token scope is insufficient (`FORBIDDEN`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: Service token scope is insufficient
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     NotFound:
