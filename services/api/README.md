@@ -37,6 +37,11 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | POST | `/api/v1/showtimes` | Schedule a showtime & generate `showtime_seats` (`admin`, cinema-scoped `manager`) |
 | PATCH | `/api/v1/showtimes/:showtimeId` | Update showtime schedule or transition status (`admin`, cinema-scoped `manager`) |
 | DELETE | `/api/v1/showtimes/:showtimeId` | Delete a showtime without holds or bookings (`admin`, cinema-scoped `manager`) |
+| GET | `/api/v1/showtimes/:showtimeId/seats` | Live auditorium seat map (`available`/`held`/`booked`, `heldByMe`, lazy expiry) |
+| POST | `/api/v1/showtimes/:showtimeId/holds` | Hold seats atomically (all-or-nothing, `HOLD_TTL_SECONDS=420`, SHA-256 hashed `bookingToken`) |
+| GET | `/api/v1/holds/:holdId` | Retrieve active seat hold (`X-Booking-Token` or `Authorization`) |
+| PUT | `/api/v1/holds/:holdId` | Atomically replace held seats preserving `expiresAt` (`X-Booking-Token` or `Authorization`) |
+| DELETE | `/api/v1/holds/:holdId` | Voluntarily release an active seat hold (`X-Booking-Token` or `Authorization`) |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 
