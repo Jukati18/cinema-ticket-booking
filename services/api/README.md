@@ -17,6 +17,9 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | POST | `/auth/refresh` | Atomically rotate the refresh token |
 | GET | `/me` | Return the authenticated user's filtered profile |
 | PATCH | `/me` | Update only `fullName` and/or `phone` |
+| GET | `/api/v1/cinemas` | Paginated list of active cinemas (`page`, `pageSize`) |
+| GET | `/api/v1/movies` | Search & list active movies (`q`, `releaseStatus`, `sort`, `page`, `pageSize`) |
+| GET | `/api/v1/movies/:movieId` | Public details of an active movie |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 
