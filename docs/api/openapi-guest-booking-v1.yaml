@@ -316,6 +316,43 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Catalog]
+      operationId: createMovie
+      summary: Create a movie (Admin – UC14)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMovieRequest"
+      responses:
+        "201":
+          description: Movie created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/MovieDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /movies/{movieId}:
     get:
@@ -367,6 +404,77 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Catalog]
+      operationId: updateMovie
+      summary: Update a movie (Admin – UC14)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: movieId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMovieRequest"
+      responses:
+        "200":
+          description: Movie updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/MovieDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Catalog]
+      operationId: deleteMovie
+      summary: Delete an unused movie (Admin – UC14)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: movieId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Movie deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /cinemas:
     get:
@@ -411,6 +519,335 @@ paths:
                   totalPages: 1
         "400":
           $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Catalog]
+      operationId: createCinema
+      summary: Create a cinema (Admin – UC13)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCinemaRequest"
+      responses:
+        "201":
+          description: Cinema created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Cinema"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /cinemas/{cinemaId}:
+    get:
+      tags: [Catalog]
+      operationId: getCinemaById
+      summary: Get cinema details
+      parameters:
+        - name: cinemaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cinema detail
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Cinema"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Catalog]
+      operationId: updateCinema
+      summary: Update a cinema (Admin – UC13)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: cinemaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCinemaRequest"
+      responses:
+        "200":
+          description: Cinema updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Cinema"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Catalog]
+      operationId: deleteCinema
+      summary: Delete a cinema without attached screens (Admin – UC13)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: cinemaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Cinema deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /screens:
+    get:
+      tags: [Catalog]
+      operationId: listScreens
+      summary: List active screens (auditoriums)
+      parameters:
+        - name: cinemaId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of screens
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScreenSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Catalog]
+      operationId: createScreen
+      summary: Create a screen and optional initial seat layout (Admin / Manager – UC13)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateScreenRequest"
+      responses:
+        "201":
+          description: Screen created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ScreenDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /screens/{screenId}:
+    get:
+      tags: [Catalog]
+      operationId: getScreenById
+      summary: Get screen details and physical seat layout
+      parameters:
+        - name: screenId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Screen detail
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ScreenDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Catalog]
+      operationId: updateScreen
+      summary: Update a screen (Admin / Cinema-scoped Manager – UC13)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: screenId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateScreenRequest"
+      responses:
+        "200":
+          description: Screen updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ScreenDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Catalog]
+      operationId: deleteScreen
+      summary: Delete a screen without existing showtimes (Admin / Cinema-scoped Manager – UC13)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: screenId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Screen deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -534,6 +971,47 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Catalog]
+      operationId: createShowtime
+      summary: Schedule a showtime and initialize showtime seats (Admin / Manager – UC16)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateShowtimeRequest"
+      responses:
+        "201":
+          description: Showtime created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ShowtimeDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /showtimes/{showtimeId}:
     get:
@@ -600,6 +1078,79 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Catalog]
+      operationId: updateShowtime
+      summary: Update showtime schedule or transition status (Admin / Cinema-scoped Manager – UC16, UC17)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateShowtimeRequest"
+      responses:
+        "200":
+          description: Showtime updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ShowtimeDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Catalog]
+      operationId: deleteShowtime
+      summary: Delete an unused showtime (Admin / Cinema-scoped Manager – UC16)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Showtime deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2354,6 +2905,21 @@ components:
               message: Requested resource was not found
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+    Conflict:
+      description: Resource state or uniqueness/overlap conflict (`CONFLICT`, `SHOWTIME_OVERLAP`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: CONFLICT
+              message: Resource conflicts with existing state
+              details: []
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     RateLimited:
       description: Too many requests (`RATE_LIMITED`)
       headers:
@@ -2506,6 +3072,8 @@ components:
         - WEBHOOK_TIMESTAMP_EXPIRED
         - FORBIDDEN
         - NOT_FOUND
+        - CONFLICT
+        - SHOWTIME_OVERLAP
         - PAYLOAD_TOO_LARGE
         - RATE_LIMITED
         - INTERNAL_ERROR
@@ -2804,6 +3372,267 @@ components:
           type: string
           description: Province or municipality where the cinema is located.
           examples: ["TP. Hồ Chí Minh"]
+        isActive:
+          type: boolean
+
+    CreateCinemaRequest:
+      type: object
+      additionalProperties: false
+      required: [name, address, city]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        address:
+          type: string
+          minLength: 2
+          maxLength: 255
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+        isActive:
+          type: boolean
+          default: true
+
+    UpdateCinemaRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        address:
+          type: string
+          minLength: 2
+          maxLength: 255
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+        isActive:
+          type: boolean
+
+    CreateMovieRequest:
+      type: object
+      additionalProperties: false
+      required: [title, durationMinutes]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        synopsis:
+          type: string
+          maxLength: 2000
+          default: ""
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 600
+        posterUrl:
+          type: ["string", "null"]
+        ageClassification:
+          type: ["string", "null"]
+          enum: [P, K, T13, T16, T18, C, null]
+        trailerUrl:
+          type: ["string", "null"]
+          format: uri
+        status:
+          $ref: "#/components/schemas/MovieStatus"
+        genreIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    UpdateMovieRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        synopsis:
+          type: string
+          maxLength: 2000
+        durationMinutes:
+          type: integer
+          minimum: 1
+          maximum: 600
+        posterUrl:
+          type: ["string", "null"]
+        ageClassification:
+          type: ["string", "null"]
+          enum: [P, K, T13, T16, T18, C, null]
+        trailerUrl:
+          type: ["string", "null"]
+          format: uri
+        status:
+          $ref: "#/components/schemas/MovieStatus"
+        genreIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    ScreenSeatInput:
+      type: object
+      additionalProperties: false
+      required: [rowLabel, seatNumber, rowPosition, columnPosition, type]
+      properties:
+        rowLabel:
+          type: string
+          minLength: 1
+          maxLength: 3
+        seatNumber:
+          type: string
+          minLength: 1
+          maxLength: 3
+        rowPosition:
+          type: integer
+          minimum: 1
+        columnPosition:
+          type: integer
+          minimum: 1
+        type:
+          $ref: "#/components/schemas/SeatType"
+        isActive:
+          type: boolean
+          default: true
+
+    ScreenSeat:
+      type: object
+      required: [id, label, rowLabel, seatNumber, rowPosition, columnPosition, type, capacity, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        rowLabel:
+          type: string
+        seatNumber:
+          type: string
+        rowPosition:
+          type: integer
+        columnPosition:
+          type: integer
+        type:
+          $ref: "#/components/schemas/SeatType"
+        capacity:
+          type: integer
+          enum: [1, 2]
+        isActive:
+          type: boolean
+
+    ScreenSummary:
+      type: object
+      required: [id, cinemaId, cinemaName, name, isActive, totalSeats]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cinemaId:
+          type: string
+          format: uuid
+        cinemaName:
+          type: string
+        name:
+          type: string
+        isActive:
+          type: boolean
+        totalSeats:
+          type: integer
+          minimum: 0
+
+    ScreenDetail:
+      allOf:
+        - $ref: "#/components/schemas/ScreenSummary"
+        - type: object
+          required: [seats]
+          properties:
+            seats:
+              type: array
+              items:
+                $ref: "#/components/schemas/ScreenSeat"
+
+    CreateScreenRequest:
+      type: object
+      additionalProperties: false
+      required: [cinemaId, name]
+      properties:
+        cinemaId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        isActive:
+          type: boolean
+          default: true
+        seats:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScreenSeatInput"
+
+    UpdateScreenRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        isActive:
+          type: boolean
+
+    CreateShowtimeRequest:
+      type: object
+      additionalProperties: false
+      required: [movieId, auditoriumId, format, startTime]
+      properties:
+        movieId:
+          type: string
+          format: uuid
+        auditoriumId:
+          type: string
+          format: uuid
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [scheduled, on_sale]
+          default: scheduled
+
+    UpdateShowtimeRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/ShowtimeStatus"
 
     AuditoriumRef:
       type: object

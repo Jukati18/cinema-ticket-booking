@@ -16,6 +16,20 @@ jobs:
   lint-and-test:
     name: ${{ matrix.package }}
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cinema
+          POSTGRES_PASSWORD: change-me
+          POSTGRES_DB: cinema_core
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U cinema -d cinema_core"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +46,14 @@ jobs:
           cache-dependency-path: ${{ matrix.package }}/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Migrate and seed API database
+        if: matrix.package == 'services/api'
+        env:
+          DATABASE_URL: postgres://cinema:change-me@localhost:5432/cinema_core
+        run: npm run db:setup
       - run: npm test
+        env:
+          DATABASE_URL: postgres://cinema:change-me@localhost:5432/cinema_core
 
   compose-smoke:
     name: docker compose smoke test
