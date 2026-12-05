@@ -12,6 +12,7 @@ info:
     5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
     6. Booking confirmation email (`POST /internal/notifications/booking-confirmation`)
     7. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
+    8. Ticket check-in for cinema staff and managers (`POST /tickets/check-in`, UC18)
 
     ### Frozen Conventions (v1.0)
     - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
@@ -45,6 +46,8 @@ tags:
     description: Chain-wide popcorn and drink combos (UC04)
   - name: Bookings & Payments
     description: Guest booking creation, payment initiation, polling, lookup, and cancellation (UC05, UC06, UC07, UC08)
+  - name: Tickets
+    description: Check in issued tickets at the assigned cinema (UC18)
   - name: Payment Service & Webhook (Internal)
     description: Server-to-server Payment Service APIs and HMAC-signed Core webhook callback (UC05, UC08, UC23)
   - name: Notification Service (Internal)
@@ -95,7 +98,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-   /internal/notifications/booking-confirmation:
+  /internal/notifications/booking-confirmation:
     servers:
       - url: "{notificationApiUrl}/api/v1"
         description: Notification Service API v1
@@ -2374,6 +2377,84 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   # ---------- Payment Service & Webhook (Internal Server-to-Server) ----------
+  /tickets/check-in:
+    post:
+      tags: [Tickets]
+      operationId: checkInTicket
+      summary: Check in one issued ticket
+      description: |
+        Staff and managers can check in tickets for their assigned cinema. The booking must be confirmed.
+        Check-in opens 30 minutes before showtime and closes at the showtime end. A successful request
+        marks the ticket used once. This route also limits each operator to 60 requests per minute.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [qrToken]
+              properties:
+                qrToken:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+                  not:
+                    pattern: '[^!-~]'
+                  description: Exact credential read from the ticket QR.
+      responses:
+        "200":
+          description: Ticket checked in
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ticketId, bookingCode, seatLabel, status, checkedInAt]
+                    properties:
+                      ticketId:
+                        type: string
+                        format: uuid
+                      bookingCode:
+                        type: string
+                      seatLabel:
+                        type: string
+                      status:
+                        type: string
+                        const: used
+                      checkedInAt:
+                        type: string
+                        format: date-time
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Ticket used or cancelled (`TICKET_ALREADY_USED`), booking not confirmed (`TICKET_NOT_ELIGIBLE`), or outside the check-in window (`CHECK_IN_WINDOW_CLOSED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /internal/payments:
     servers:
       - url: "{paymentApiUrl}/api/v1"
@@ -2435,7 +2516,7 @@ paths:
         "401":
           $ref: "#/components/responses/InternalAuthError"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PaymentForbidden"
         "409":
           description: Payment deadline already passed (`HOLD_EXPIRED`)
           headers:
@@ -2541,7 +2622,7 @@ paths:
         "401":
           $ref: "#/components/responses/InternalAuthError"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PaymentForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -2735,7 +2816,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access token (15-minute TTL) used by authenticated customers instead of `X-Booking-Token`.
+      description: Access token (15-minute TTL) for authenticated Core API operations. Customers use it instead of `X-Booking-Token` for booking ownership.
     ServiceApiKeyAuth:
       type: apiKey
       in: header
@@ -2875,7 +2956,7 @@ components:
               message: Invalid or missing X-Api-Key header
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
-    Forbidden:
+    PaymentForbidden:
       description: Service token scope is insufficient (`FORBIDDEN`)
       headers:
         X-Request-Id:
@@ -3096,6 +3177,9 @@ components:
         - COMBO_QUANTITY_EXCEEDED
         - IDEMPOTENCY_KEY_CONFLICT
         - CANCELLATION_NOT_ALLOWED
+        - TICKET_ALREADY_USED
+        - TICKET_NOT_ELIGIBLE
+        - CHECK_IN_WINDOW_CLOSED
 
     ErrorDetail:
       type: object
