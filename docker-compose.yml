@@ -29,6 +29,21 @@ services:
       timeout: 3s
       retries: 10
 
+  api-migrate:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    command: ["node", "db/migrate-and-seed.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-cinema_core}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      SEED_DAYS_AHEAD: ${SEED_DAYS_AHEAD:-7}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   api:
     build:
       context: .
@@ -56,6 +71,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      api-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
       interval: 5s

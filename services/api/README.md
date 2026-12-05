@@ -1,11 +1,11 @@
 # services/api (core service)
 
-Movies, cinemas, screens, seats, showtimes, bookings, authentication, reports.
+Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and reports.
 
-- Port: `3001` · Database: `cinema_core` · Health: `GET /health`
+- Port: `3001` · Database: `cinema_core` (PostgreSQL 17) · Health: `GET /health`
 - `src/` layout: `config/` (env), `routes/`, `controllers/`, `services/` (business logic), `repositories/` (Knex), `middlewares/`, `schemas/` (zod), `utils/`.
-- `db/migrations`: Knex migrations for PostgreSQL.
-- Run: `npm run dev` · Migrate: `npm run db:migrate` · Roll back: `npm run db:rollback`
+- `db/` layout: `migrations/` (Knex schema), `seeds/` (idempotent demo data), `seed-data/` (deterministic catalog/layout/schedule builders), `migrate-and-seed.js`, `db-check.js`.
+- Run: `npm run dev` · Migrate: `npm run db:migrate` · Roll back: `npm run db:rollback` · Seed: `npm run db:seed`
 - Test: `npm test` · Coverage: `npm run test:coverage` (target ≥ 60%) · Lint: `npm run lint`
 
 ## Endpoints
@@ -38,9 +38,121 @@ These reusable helpers are covered independently and are ready to be mounted on 
 
 Rate limits can be configured with `GLOBAL_RATE_LIMIT_*`, `AUTH_RATE_LIMIT_*`, and `FORGOT_PASSWORD_RATE_LIMIT_*` variables from the root `.env.example`.
 
-## Authentication tables
+## Database Setup
 
-- `users`: account identity, bcrypt password hash, role/status and email verification timestamp.
-- `refresh_tokens`: SHA-256 token hashes, rotation family and revocation/replacement metadata.
+### Automatic via Docker Compose (recommended)
+From the repository root:
+```bash
+cp .env.example .env
+docker compose up -d --build --wait
+```
+Startup order: `postgres` (healthy) → `api-migrate` (`knex migrate:latest` + `knex seed:run`, exits 0) → `api`.
+All seeds are idempotent, so re-running `docker compose up` does not duplicate rows.
 
-The API never stores a raw refresh token. Logout, email verification delivery, password reset, and admin user management remain outside this scope.
+To inspect migration/seed logs or reset the database completely:
+```bash
+docker compose logs api-migrate
+docker compose down -v
+```
+
+### Manual Knex Commands
+From `services/api/` (uses `DATABASE_URL` or root `.env` `POSTGRES_*` variables):
+
+| Command | Description |
+|---|---|
+| `npm run db:setup` | Wait for PostgreSQL, run latest migrations, then run all seeds |
+| `npm run db:migrate` | Run pending Knex migrations |
+| `npm run db:rollback` | Roll back the latest migration batch |
+| `npm run db:rollback:all` | Roll back all migrations |
+| `npm run db:seed` | Run all seed files (idempotent) |
+| `npm run db:check` | Verify seed counts, seat types, on-sale showtimes, and re-seed idempotency |
+
+Environment variables:
+- `DATABASE_URL`: PostgreSQL connection string (default constructed from `POSTGRES_*` in `.env`).
+- `SEED_DEMO`: `true` (default) seeds demo users and sample bookings; set `false` for catalog + showtimes only.
+- `SEED_DAYS_AHEAD`: number of days of showtimes generated ahead of today (default `7`, plus yesterday for history).
+
+## Tables (`cinema_core`)
+
+20 core tables following `openapi-guest-booking-v1.yaml`, `docs/api/booking-state-machine.md`, and the project ERD:
+
+| Domain | Tables |
+|---|---|
+| Cinema & Seats | `cinemas`, `auditoriums`, `seats` |
+| Catalog & Pricing | `genres`, `movies`, `movie_genres`, `ticket_prices`, `combos` |
+| Showtimes | `showtimes`, `showtime_seats` |
+| Authentication | `users`, `refresh_tokens`, `account_tokens` |
+| Booking & Tickets | `seat_holds`, `bookings`, `booking_seats`, `booking_combos`, `tickets` |
+| Idempotency & Webhooks | `payment_events`, `idempotency_keys` |
+
+> **Database boundary:** `payments` and `refunds` belong to `cinema_payment` (`services/payment`), and `email_deliveries` belongs to `services/notification`. `bookings.payment_id`, `payment_events.payment_id`, and `payment_events.refund_id` are logical UUID references.
+
+```mermaid
+erDiagram
+  cinemas ||--o{ auditoriums : has
+  auditoriums ||--o{ seats : contains
+  movies ||--o{ movie_genres : tagged
+  genres ||--o{ movie_genres : tags
+  movies ||--o{ showtimes : screened_in
+  auditoriums ||--o{ showtimes : hosts
+  showtimes ||--o{ showtime_seats : has
+  seats ||--o{ showtime_seats : maps_to
+  showtimes ||--o{ seat_holds : reserves
+  users ||--o{ seat_holds : owns
+  users ||--o{ refresh_tokens : has
+  users ||--o{ account_tokens : has
+  cinemas ||--o{ users : employs
+  seat_holds ||--o| bookings : converts_to
+  showtimes ||--o{ bookings : for
+  users ||--o{ bookings : places
+  bookings ||--o{ booking_seats : includes
+  showtime_seats ||--o{ booking_seats : allocated_to
+  bookings ||--o{ booking_combos : includes
+  combos ||--o{ booking_combos : ordered_as
+  booking_seats ||--o| tickets : issues
+  bookings ||--o{ payment_events : logs
+```
+
+### Key Database Constraints
+- **No overlapping showtimes in an auditorium:** `EXCLUDE USING gist (auditorium_id WITH =, tstzrange(starts_at, ends_at) WITH &&)` via `btree_gist`.
+- **Seat capacity & maintenance:** `seats.capacity = 2` for `couple` and `1` for `standard`/`vip`; `seats.is_active` flags out-of-service seats.
+- **Seat state invariant (`showtime_seats`):** `available` ⇒ both `current_hold_id` and `current_booking_id` are `NULL`; `held` ⇒ only `current_hold_id` is set; `booked` ⇒ only `current_booking_id` is set.
+- **Single active hold per token:** partial unique index on `seat_holds(hold_token_hash) WHERE status = 'active'`.
+- **Money & codes:** integer VND (`total_amount = seats_amount + combos_amount`, `refunded_amount <= total_amount`); `booking_code` matches `^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$`.
+- **Replay & idempotency protection:** `payment_events.event_id` PK; `idempotency_keys(owner, endpoint, key)` unique.
+
+## Seed & Demo Data
+
+Seeded automatically (`01_reference.js`, `02_showtimes.js`, `03_demo_users_and_bookings.js`):
+- **4 cinemas** (Quận 1, Quận 7, Thủ Đức, Gò Vấp), **8 auditoriums**, **217 physical seats** (`104 standard`, `86 vip`, `27 couple`, including 1 inactive seat `A08` in Cinema Quận 1 – Phòng 02).
+- **9 genres**, **10 movies** (9 `active` using real posters under `apps/web/public/movies/`, 1 `inactive` with `poster_url = null`), **9 chain-wide ticket prices** (`2D`/`3D`/`IMAX` × `standard`/`vip`/`couple`), **4 combos** (1 discontinued).
+- **320 showtimes** across yesterday through +7 days (`Asia/Ho_Chi_Minh`), 5 daily slots covering `morning`, `afternoon`, `evening`, and `night`, plus `8,680` `showtime_seats`.
+
+### Demo Accounts (password: `Cinema@123`)
+| Email | Role | Status | Cinema |
+|---|---|---|---|
+| `an@example.test` | `customer` | `active` (verified) | – |
+| `binh@example.test` | `customer` | `active` (unverified) | – |
+| `mai@example.test` | `customer` | `active` | – |
+| `locked@example.test` | `customer` | `locked` | – |
+| `staff@example.test` | `staff` | `active` | Cinema Quận 1 |
+| `manager@example.test` | `manager` | `active` | Cinema Quận 1 |
+| `admin@example.test` | `admin` | `active` | – |
+
+### Demo Booking Codes
+| `bookingCode` | Contact Email | Status | Notes |
+|---|---|---|---|
+| `CB7K3M9P` | `guest@example.test` | `confirmed` | Guest booking on upcoming showtime (ready for lookup & cancellation) |
+| `CB3P5S9V` | `mai@example.test` | `confirmed` | Couple seat (1 QR ticket for 2 guests) |
+| `CB2N4R8T` | `an@example.test` | `confirmed` | Completed showtime, tickets `used` |
+| `CB4Q6T2W` | `an@example.test` | `cancelled` | `refund_status = succeeded` |
+| `CB5R7U3X` | `mai@example.test` | `pending_payment` | Active hold |
+| `CB6S8V4Y` | `expired@example.test` | `expired` | No tickets issued |
+
+### Fixed Reference IDs (matching OpenAPI v1.0 examples)
+- Movies: `11111111-1111-4111-8111-111111111101` .. `...1110`
+- Genres: `22222222-2222-4222-8222-222222222201` .. `...2209`
+- Cinemas: `33333333-3333-4333-8333-333333333301` .. `...3304`
+- Auditoriums: `44444444-4444-4444-8444-444444444401` .. `...4408`
+- Seats (Cinema Quận 1 – Phòng 01): `e1a00000-0000-4000-8000-000000000001` (`A01`) .. `...0010` (`C02`)
+- Combos: `55555555-5555-4555-8555-555555555501` .. `...5504`

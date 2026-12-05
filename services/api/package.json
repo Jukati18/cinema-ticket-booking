@@ -1,1 +1,46 @@
-{"name":"@cinema/api","version":"0.1.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"dev":"node --watch --env-file-if-exists=../../.env src/server.js","start":"node src/server.js","lint":"eslint .","test":"vitest run","test:coverage":"vitest run --coverage","db:migrate":"knex migrate:latest --knexfile knexfile.js","db:rollback":"knex migrate:rollback --knexfile knexfile.js"},"dependencies":{"@cinema/shared":"file:../../packages/shared","bcrypt":"^6.0.0","cookie-parser":"^1.4.7","cors":"^2.8.5","express":"^5.3.0","express-rate-limit":"^8.2.1","helmet":"^8.1.0","jose":"^6.1.2","knex":"^3.1.0","pg":"^8.16.3","pino":"^10.1.0","pino-http":"^11.0.0","zod":"^4.6.7"},"devDependencies":{"@eslint/js":"^10.0.1","@vitest/coverage-v8":"^5.1.1","eslint":"^10.15.0","globals":"^17.14.0","supertest":"^7.3.2","vitest":"^5.1.1"}}
+{
+  "name": "@cinema/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env src/server.js",
+    "start": "node src/server.js",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "db:migrate": "knex migrate:latest --knexfile knexfile.js",
+    "db:rollback": "knex migrate:rollback --knexfile knexfile.js",
+    "db:rollback:all": "knex migrate:rollback --all --knexfile knexfile.js",
+    "db:seed": "knex seed:run --knexfile knexfile.js",
+    "db:setup": "node db/migrate-and-seed.js",
+    "db:check": "node db/db-check.js"
+  },
+  "dependencies": {
+    "@cinema/shared": "file:../../packages/shared",
+    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.2.1",
+    "helmet": "^8.1.0",
+    "jose": "^6.1.2",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "pino": "^10.1.0",
+    "pino-http": "^11.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@vitest/coverage-v8": "^5.1.1",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.1"
+  }
+}
