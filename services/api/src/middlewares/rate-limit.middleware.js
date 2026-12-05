@@ -1,0 +1,42 @@
+import { rateLimit } from 'express-rate-limit';
+import { env } from '../config/env.js';
+import { ApiError, errorBody } from '../utils/api-error.js';
+
+function createLimiter({ windowMs, limit, message }) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skipFailedRequests: true,
+    requestWasSuccessful: (_req, res) => res.statusCode < 500,
+    handler: (req, res) => {
+      const error = new ApiError(429, 'RATE_LIMITED', message);
+      res.status(error.status).json(errorBody(error, req.id));
+    },
+  });
+}
+
+export function globalRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? env.GLOBAL_RATE_LIMIT_WINDOW_MS,
+    limit: options.limit ?? env.GLOBAL_RATE_LIMIT_MAX,
+    message: 'Too many requests',
+  });
+}
+
+export function authRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? env.AUTH_RATE_LIMIT_WINDOW_MS,
+    limit: options.limit ?? env.AUTH_RATE_LIMIT_MAX,
+    message: 'Too many authentication attempts',
+  });
+}
+
+export function forgotPasswordRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? env.FORGOT_PASSWORD_RATE_LIMIT_WINDOW_MS,
+    limit: options.limit ?? env.FORGOT_PASSWORD_RATE_LIMIT_MAX,
+    message: 'Too many password reset attempts',
+  });
+}

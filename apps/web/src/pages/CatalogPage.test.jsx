@@ -5,7 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Component as Catalog } from './CatalogPage';
 import { cinemaApi } from '../lib/cinema-api';
-vi.mock('../lib/cinema-api', () => ({ cinemaApi: { getCinemas: vi.fn().mockResolvedValue([]), getMovies: vi.fn(), getShowtimes: vi.fn() } }));
+vi.mock('../lib/cinema-api', () => ({ cinemaApi: { getCinemas: vi.fn().mockResolvedValue([]), getMovies: vi.fn(), getMoviePage: vi.fn().mockResolvedValue({data:[],meta:{page:1,totalPages:0,totalItems:0}}), getShowtimes: vi.fn() } }));
 it('waits safely when movies resolve before the showtime list', async () => {
  let resolveShows;
  cinemaApi.getMovies.mockResolvedValue([{ id: 'm1', title: 'Phim thử', durationMinutes: 90, genres: ['Tâm lý'], posterUrl: '/stitch/mai.jpg', synopsis: 'Nội dung minh họa' }]);

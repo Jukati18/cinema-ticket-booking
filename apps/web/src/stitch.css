@@ -352,10 +352,6 @@ input,select { font-size:15px; }
 .new-schedule .schedule-filters > [aria-label="Định dạng chiếu"] > button[aria-pressed="true"] { background:#03b5d4; color:#001f26; }
 @media(hover:hover) { .new-schedule .schedule-filters > [aria-label="Định dạng chiếu"] > button:hover:not([aria-pressed="true"]) { background:#32353d; } }
 /* Overview sessions need space for the movie title, unlike movie-detail sessions. */
-.schedule-overview .format-sessions .showtime-button { width:180px; height:auto; min-height:132px; padding:14px; gap:10px; justify-content:flex-start; align-self:stretch; }
-.schedule-overview .showtime-button .session-movie-title { display:block; width:100%; font-family:'Noto Sans',sans-serif; font-size:12px; font-weight:500; line-height:1.5; white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; color:#e1e2ec; flex-shrink:0; }
-.schedule-overview .showtime-button strong { flex-shrink:0; line-height:1.2; }
-@media(max-width:600px) { .schedule-overview .format-sessions .showtime-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .schedule-overview .format-sessions .showtime-button { width:100%; min-height:132px; } }
 .film-tabs button { transition:background-color 180ms ease,color 180ms ease,transform 180ms ease; }
 .film-tabs button[aria-pressed="true"] { background:#e11d48; color:#fff; }
 @media(hover:hover) and (pointer:fine) { .film-tabs button:hover { background:#ffb547; color:#17120b; transform:translateY(-1px); } }
@@ -461,3 +457,23 @@ input,select { font-size:15px; }
 @media(min-width:900px) { .steps { gap:32px; } }
 @media(max-width:600px) { .steps { gap:14px; } .steps li:not(:last-child)::after { width:14px; top:22px; } }
 .steps li[aria-current="step"] { background:transparent; border-color:transparent; box-shadow:none; }
+/* Sprint 2: search suggestions and URL-driven catalog controls. */
+.movie-search{position:relative;z-index:40}
+.movie-suggestions{position:absolute;top:calc(100% + 8px);right:0;width:min(360px,calc(100vw - 32px));background:#191b23;border:1px solid #454752;box-shadow:0 12px 30px #0006;border-radius:6px;overflow:hidden}
+.movie-suggestions ul{list-style:none;margin:0;padding:4px}
+.movie-suggestions li{display:flex;align-items:center;gap:12px;padding:8px;cursor:pointer;border-radius:3px}
+.movie-suggestions li[aria-selected=true],.movie-suggestions li:hover{background:#303440}
+.movie-suggestions img{object-fit:cover;border-radius:2px;flex-shrink:0}
+.movie-suggestions p{padding:12px;margin:0;font-size:13px}
+.catalog-pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:16px;margin:24px 0}
+.catalog-pagination button{padding:10px 16px;background:#252830;border-radius:3px}
+.catalog-pagination button:hover:not(:disabled){background:#e11d48;color:white}
+.catalog-pagination button:disabled{opacity:.4;cursor:not-allowed}
+.time-slot-filter{display:flex;align-items:center;gap:16px;margin-top:16px}
+.time-slot-filter select{width:min(280px,70%);border-radius:3px}
+.catalog-mobile-search{display:none}
+@media(max-width:899px){.catalog-mobile-search{display:block;margin-bottom:16px}.catalog-mobile-search .header-search{display:block;width:100%}.catalog-mobile-search .movie-suggestions{left:0;right:auto;width:100%}}
+
+.movie-showtime-group + .movie-showtime-group { border-top:1px solid #30333d; margin-top:20px; padding-top:18px; }
+.movie-showtime-group h4 { margin:0 0 12px; font-size:1rem; }
+.schedule-overview .format-sessions .showtime-button { width:auto; min-width:88px; height:auto; min-height:56px; padding:10px 16px; }

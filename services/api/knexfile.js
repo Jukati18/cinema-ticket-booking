@@ -27,6 +27,7 @@ const base = {
   migrations: {
     directory: path.join(__dirname, 'db', 'migrations'),
     tableName: 'knex_migrations',
+    extension: 'js',
   },
   seeds: {
     directory: path.join(__dirname, 'db', 'seeds'),
@@ -34,6 +35,7 @@ const base = {
 };
 
 export default {
+  ...base,
   development: { ...base },
   test: { ...base },
   production: { ...base },

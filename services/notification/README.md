@@ -1,6 +1,6 @@
 # services/notification
 
-Sends e-ticket emails with QR codes through Mailpit.
+Sends booking confirmation emails through SMTP. Local development uses Mailpit; SCRUM-20 does not add QR attachments.
 
 - Port: `3003` · Database: none · Health: `GET /health`
 - `src/` layout: `config/`, `routes/`, `controllers/`, `services/`, `middlewares/`, `templates/`, `utils/`.
@@ -10,3 +10,28 @@ Sends e-ticket emails with QR codes through Mailpit.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/health` | Liveness check |
+| POST | `/api/v1/internal/notifications/booking-confirmation` | Send a booking confirmation email (requires `X-Api-Key`) |
+
+## Configuration
+
+Copy the root `.env.example` to `.env`. The required Notification settings are `INTERNAL_API_KEY`,
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, and `SMTP_FROM`. Replace the development API key outside local use.
+
+## Try the endpoint
+
+Start Mailpit and the service with `docker compose up -d --build mailpit notification`, then run:
+
+```bash
+curl -i -X POST http://localhost:3003/api/v1/internal/notifications/booking-confirmation \
+  -H "Content-Type: application/json" \
+  -H "X-Api-Key: local-notification-api-key-change-me" \
+  -d '{
+    "recipient":{"email":"guest08@example.test","fullName":"Nguyễn Văn An"},
+    "bookingCode":"CB7K3M9P",
+    "showtime":{"movieTitle":"Bí mật thành phố","cinemaName":"Cinema Quận 1","auditoriumName":"Phòng 01","format":"2D","startTime":"2026-11-30T07:00:00.000Z"},
+    "seatLabels":["B01","B02"]
+  }'
+```
+
+The service returns `202` after SMTP accepts the message. Open Mailpit at http://localhost:8025 to inspect
+the Vietnamese plain-text and HTML versions. The full contract is in `docs/api/openapi-guest-booking-v1.yaml`.
