@@ -20,6 +20,8 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | GET | `/api/v1/cinemas` | Paginated list of active cinemas (`page`, `pageSize`) |
 | GET | `/api/v1/movies` | Search & list active movies (`q`, `releaseStatus`, `sort`, `page`, `pageSize`) |
 | GET | `/api/v1/movies/:movieId` | Public details of an active movie |
+| GET | `/api/v1/showtimes` | Filter, allow-list sort & paginate showtimes (`movieId`, `cinemaId`, `date`, `format`, `timeSlot`, `status`, `sort`, `page`, `pageSize`) |
+| GET | `/api/v1/showtimes/:showtimeId` | Showtime details, seat counts & active ticket price table |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 
