@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { ApiError } from '../utils/api-error.js';
 import { assertKnownQueryKeys, parsePagination, parseSort, parseUuidParam } from '../utils/query.js';
 
@@ -5,11 +6,51 @@ const MOVIE_FORMATS = new Set(['2D', '3D', 'IMAX']);
 const TIME_SLOTS = new Set(['morning', 'afternoon', 'evening', 'night']);
 const SHOWTIME_STATUSES = new Set(['scheduled', 'on_sale', 'closed', 'started', 'completed']);
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 
 const SHOWTIME_SORT_ALLOW_LIST = {
   startTime: 'st.starts_at',
   priceFromAmount: 'price_from_amount',
 };
+
+const isoDateTimeString = z
+  .string()
+  .trim()
+  .refine((val) => ISO_DATETIME_REGEX.test(val) && !Number.isNaN(Date.parse(val)), {
+    message: 'Must be a valid ISO-8601 timestamp with timezone',
+  });
+
+export const createShowtimeSchema = z
+  .object({
+    movieId: z.uuid(),
+    auditoriumId: z.uuid(),
+    format: z.enum(['2D', '3D', 'IMAX']),
+    startTime: isoDateTimeString,
+    endTime: isoDateTimeString.optional(),
+    status: z.enum(['scheduled', 'on_sale']).optional().default('scheduled'),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    if (data.endTime !== undefined && Date.parse(data.endTime) <= Date.parse(data.startTime)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['endTime'],
+        message: 'endTime must be after startTime',
+      });
+    }
+  });
+
+export const updateShowtimeSchema = z
+  .object({
+    format: z.enum(['2D', '3D', 'IMAX']).optional(),
+    startTime: isoDateTimeString.optional(),
+    endTime: isoDateTimeString.optional(),
+    status: z.enum(['scheduled', 'on_sale', 'closed', 'started', 'completed']).optional(),
+  })
+  .strict()
+  .refine((val) => Object.keys(val).length > 0, {
+    message: 'At least one showtime field must be provided',
+  });
 
 function parseVietnamCalendarDate(rawDate) {
   const value = String(rawDate);

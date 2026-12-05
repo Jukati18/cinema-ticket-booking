@@ -11,7 +11,7 @@ export class CatalogRepository {
     const [{ count }] = await baseQuery.clone().count({ count: '*' });
     const rows = await baseQuery
       .clone()
-      .select('cinemas.id', 'cinemas.name', 'cinemas.address')
+      .select('cinemas.id', 'cinemas.name', 'cinemas.address', 'cinemas.city', 'cinemas.is_active')
       .orderBy('cinemas.name', 'asc')
       .orderBy('cinemas.id', 'asc')
       .limit(pageSize)
@@ -21,6 +21,55 @@ export class CatalogRepository {
       rows,
       totalItems: Number(count),
     };
+  }
+
+  async findCinemaById(cinemaId, { activeOnly = false } = {}) {
+    const qb = this.db('cinemas')
+      .where('cinemas.id', cinemaId)
+      .select('cinemas.id', 'cinemas.name', 'cinemas.address', 'cinemas.city', 'cinemas.is_active');
+    if (activeOnly) qb.andWhere('cinemas.is_active', true);
+    return (await qb.first()) ?? null;
+  }
+
+  async findCinemaByName(name, excludeId = null) {
+    const qb = this.db('cinemas').whereRaw('lower(name) = lower(?)', [name]);
+    if (excludeId) qb.andWhereNot('id', excludeId);
+    return (await qb.first()) ?? null;
+  }
+
+  async createCinema({ name, address, city, isActive }) {
+    const [row] = await this.db('cinemas')
+      .insert({
+        name,
+        address,
+        city,
+        is_active: isActive,
+      })
+      .returning(['id', 'name', 'address', 'city', 'is_active']);
+    return row;
+  }
+
+  async updateCinema(cinemaId, updates) {
+    const patch = { updated_at: this.db.fn.now() };
+    if (updates.name !== undefined) patch.name = updates.name;
+    if (updates.address !== undefined) patch.address = updates.address;
+    if (updates.city !== undefined) patch.city = updates.city;
+    if (updates.isActive !== undefined) patch.is_active = updates.isActive;
+
+    const [row] = await this.db('cinemas')
+      .where({ id: cinemaId })
+      .update(patch)
+      .returning(['id', 'name', 'address', 'city', 'is_active']);
+    return row ?? null;
+  }
+
+  async countAuditoriumsForCinema(cinemaId) {
+    const [{ count }] = await this.db('auditoriums').where({ cinema_id: cinemaId }).count({ count: '*' });
+    return Number(count);
+  }
+
+  async deleteCinema(cinemaId) {
+    return this.db('cinemas').where({ id: cinemaId }).del();
   }
 
   async listActiveMovies({ q, releaseStatus, sort, offset, pageSize }) {
@@ -75,9 +124,9 @@ export class CatalogRepository {
     };
   }
 
-  async findActiveMovieById(movieId) {
-    const row = await this.db('movies')
-      .where({ 'movies.id': movieId, 'movies.status': 'active' })
+  async findMovieById(movieId, { activeOnly = false } = {}) {
+    const qb = this.db('movies')
+      .where('movies.id', movieId)
       .select(
         'movies.id',
         'movies.title',
@@ -90,9 +139,10 @@ export class CatalogRepository {
         this.db.raw(
           `EXISTS (SELECT 1 FROM showtimes st WHERE st.movie_id = movies.id AND st.status = 'on_sale') AS has_on_sale`,
         ),
-      )
-      .first();
+      );
+    if (activeOnly) qb.andWhere('movies.status', 'active');
 
+    const row = await qb.first();
     if (!row) return null;
 
     const genresByMovie = await this.#loadGenresByMovieIds([row.id]);
@@ -100,6 +150,79 @@ export class CatalogRepository {
       ...row,
       genres: genresByMovie.get(row.id) ?? [],
     };
+  }
+
+  async findExistingGenreIds(genreIds) {
+    if (genreIds.length === 0) return [];
+    const rows = await this.db('genres').whereIn('id', genreIds).select('id');
+    return rows.map((r) => r.id);
+  }
+
+  async createMovie({ title, synopsis, durationMinutes, posterUrl, ageClassification, trailerUrl, status, genreIds }) {
+    const movieId = await this.db.transaction(async (trx) => {
+      const [inserted] = await trx('movies')
+        .insert({
+          title,
+          synopsis,
+          duration_minutes: durationMinutes,
+          poster_url: posterUrl,
+          age_classification: ageClassification,
+          trailer_url: trailerUrl,
+          status,
+        })
+        .returning(['id']);
+
+      if (genreIds.length > 0) {
+        await trx('movie_genres').insert(
+          genreIds.map((genreId) => ({
+            movie_id: inserted.id,
+            genre_id: genreId,
+          })),
+        );
+      }
+
+      return inserted.id;
+    });
+
+    return this.findMovieById(movieId);
+  }
+
+  async updateMovie(movieId, updates) {
+    await this.db.transaction(async (trx) => {
+      const patch = { updated_at: trx.fn.now() };
+      if (updates.title !== undefined) patch.title = updates.title;
+      if (updates.synopsis !== undefined) patch.synopsis = updates.synopsis;
+      if (updates.durationMinutes !== undefined) patch.duration_minutes = updates.durationMinutes;
+      if (updates.posterUrl !== undefined) patch.poster_url = updates.posterUrl;
+      if (updates.ageClassification !== undefined) patch.age_classification = updates.ageClassification;
+      if (updates.trailerUrl !== undefined) patch.trailer_url = updates.trailerUrl;
+      if (updates.status !== undefined) patch.status = updates.status;
+
+      await trx('movies').where({ id: movieId }).update(patch);
+
+      if (updates.genreIds !== undefined) {
+        await trx('movie_genres').where({ movie_id: movieId }).del();
+        if (updates.genreIds.length > 0) {
+          await trx('movie_genres').insert(
+            updates.genreIds.map((genreId) => ({
+              movie_id: movieId,
+              genre_id: genreId,
+            })),
+          );
+        }
+      }
+    });
+
+    return this.findMovieById(movieId);
+  }
+
+  async countShowtimesForMovie(movieId) {
+    const [{ count }] = await this.db('showtimes').where({ movie_id: movieId }).count({ count: '*' });
+    return Number(count);
+  }
+
+  async deleteMovie(movieId) {
+    return this.db('movies').where({ id: movieId }).del();
   }
 
   async #loadGenresByMovieIds(movieIds) {

@@ -8,15 +8,18 @@ import { env } from './config/env.js';
 import { db } from './db/client.js';
 import { AuthRepository } from './repositories/auth.repository.js';
 import { CatalogRepository } from './repositories/catalog.repository.js';
+import { ScreensRepository } from './repositories/screens.repository.js';
 import { ShowtimesRepository } from './repositories/showtimes.repository.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createCatalogRouter } from './routes/catalog.routes.js';
 import healthRouter from './routes/health.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
+import { createScreensRouter } from './routes/screens.routes.js';
 import { createShowtimesRouter } from './routes/showtimes.routes.js';
 import { globalRateLimit } from './middlewares/rate-limit.middleware.js';
 import { AuthService } from './services/auth.service.js';
 import { CatalogService } from './services/catalog.service.js';
+import { ScreensService } from './services/screens.service.js';
 import { ShowtimesService } from './services/showtimes.service.js';
 import { ApiError, errorBody } from './utils/api-error.js';
 import { logger } from './utils/logger.js';
@@ -27,6 +30,7 @@ export function createApp(options = {}) {
   const appLogger = options.logger ?? logger;
   const authService = options.authService ?? new AuthService(new AuthRepository(database));
   const catalogService = options.catalogService ?? new CatalogService(new CatalogRepository(database));
+  const screensService = options.screensService ?? new ScreensService(new ScreensRepository(database));
   const showtimesService = options.showtimesService ?? new ShowtimesService(new ShowtimesRepository(database));
 
   app.disable('x-powered-by');
@@ -58,8 +62,9 @@ export function createApp(options = {}) {
   app.use(options.globalLimiter ?? globalRateLimit());
   app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
   app.use('/me', createProfileRouter(authService));
-  app.use('/api/v1', createCatalogRouter(catalogService));
-  app.use('/api/v1', createShowtimesRouter(showtimesService));
+  app.use('/api/v1', createCatalogRouter(catalogService, authService));
+  app.use('/api/v1', createScreensRouter(screensService, authService));
+  app.use('/api/v1', createShowtimesRouter(showtimesService, authService));
 
   app.use((req, res) => {
     const error = new ApiError(404, 'NOT_FOUND', 'Route not found');

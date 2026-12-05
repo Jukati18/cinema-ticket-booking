@@ -18,10 +18,25 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | GET | `/me` | Return the authenticated user's filtered profile |
 | PATCH | `/me` | Update only `fullName` and/or `phone` |
 | GET | `/api/v1/cinemas` | Paginated list of active cinemas (`page`, `pageSize`) |
+| GET | `/api/v1/cinemas/:cinemaId` | Public details of an active cinema |
+| POST | `/api/v1/cinemas` | Create a cinema (`admin`) |
+| PATCH | `/api/v1/cinemas/:cinemaId` | Update a cinema (`admin`) |
+| DELETE | `/api/v1/cinemas/:cinemaId` | Delete a cinema without attached screens (`admin`) |
+| GET | `/api/v1/screens` | Paginated list of active screens (`cinemaId`, `page`, `pageSize`) |
+| GET | `/api/v1/screens/:screenId` | Screen details and physical seat layout |
+| POST | `/api/v1/screens` | Create a screen and optional initial seat layout (`admin`, `manager`) |
+| PATCH | `/api/v1/screens/:screenId` | Update a screen (`admin`, cinema-scoped `manager`) |
+| DELETE | `/api/v1/screens/:screenId` | Delete a screen without existing showtimes (`admin`, cinema-scoped `manager`) |
 | GET | `/api/v1/movies` | Search & list active movies (`q`, `releaseStatus`, `sort`, `page`, `pageSize`) |
 | GET | `/api/v1/movies/:movieId` | Public details of an active movie |
+| POST | `/api/v1/movies` | Create a movie (`admin`) |
+| PATCH | `/api/v1/movies/:movieId` | Update a movie (`admin`) |
+| DELETE | `/api/v1/movies/:movieId` | Delete a movie without existing showtimes (`admin`) |
 | GET | `/api/v1/showtimes` | Filter, allow-list sort & paginate showtimes (`movieId`, `cinemaId`, `date`, `format`, `timeSlot`, `status`, `sort`, `page`, `pageSize`) |
 | GET | `/api/v1/showtimes/:showtimeId` | Showtime details, seat counts & active ticket price table |
+| POST | `/api/v1/showtimes` | Schedule a showtime & generate `showtime_seats` (`admin`, cinema-scoped `manager`) |
+| PATCH | `/api/v1/showtimes/:showtimeId` | Update showtime schedule or transition status (`admin`, cinema-scoped `manager`) |
+| DELETE | `/api/v1/showtimes/:showtimeId` | Delete a showtime without holds or bookings (`admin`, cinema-scoped `manager`) |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 

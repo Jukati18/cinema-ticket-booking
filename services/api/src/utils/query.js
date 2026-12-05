@@ -140,3 +140,15 @@ export function parseUuidParam(value, fieldName = 'id') {
 export function escapeLikePattern(input) {
   return input.replace(/[\\%_]/g, '\\$&');
 }
+
+export function parseBody(schema, body) {
+  const result = schema.safeParse(body);
+  if (result.success) return result.data;
+  const details = result.error.issues.map((issue) => ({
+    field: issue.path.join('.') || 'body',
+    code: issue.code,
+    message: issue.message,
+  }));
+  throw new ApiError(400, 'VALIDATION_ERROR', 'Request payload failed validation', details);
+}
+
