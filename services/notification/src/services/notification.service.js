@@ -1,7 +1,16 @@
 import nodemailer from 'nodemailer';
+import QRCode from 'qrcode';
 import { env } from '../config/env.js';
 import { renderBookingConfirmation } from '../templates/booking-confirmation.template.js';
 import { ApiError } from '../utils/api-error.js';
+
+function createQrAttachments(tickets) {
+  return Promise.all(tickets.map(async ({ seatLabel, qrToken }, index) => ({
+    filename: `ticket-${index + 1}-${seatLabel.replace(/[^a-z0-9_-]/gi, '_')}.png`,
+    contentType: 'image/png',
+    content: await QRCode.toBuffer(qrToken, { errorCorrectionLevel: 'M' }),
+  })));
+}
 
 export class NotificationService {
   constructor({ transporter, from, logger, clock = () => new Date() }) {
@@ -13,6 +22,7 @@ export class NotificationService {
 
   async sendBookingConfirmation(payload, requestId) {
     const content = renderBookingConfirmation(payload);
+    const attachments = payload.tickets ? await createQrAttachments(payload.tickets) : null;
     try {
       const info = await this.transporter.sendMail({
         from: this.from,
@@ -20,6 +30,7 @@ export class NotificationService {
         subject: content.subject,
         text: content.text,
         html: content.html,
+        ...(attachments ? { attachments } : {}),
       });
       const acceptedAt = this.clock().toISOString();
       this.logger.info({ requestId, messageId: info.messageId }, 'Booking confirmation email accepted by SMTP');
