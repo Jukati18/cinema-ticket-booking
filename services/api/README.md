@@ -42,6 +42,14 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | GET | `/api/v1/holds/:holdId` | Retrieve active seat hold (`X-Booking-Token` or `Authorization`) |
 | PUT | `/api/v1/holds/:holdId` | Atomically replace held seats preserving `expiresAt` (`X-Booking-Token` or `Authorization`) |
 | DELETE | `/api/v1/holds/:holdId` | Voluntarily release an active seat hold (`X-Booking-Token` or `Authorization`) |
+| GET | `/api/v1/combos` | Paginated list of active popcorn & drink combos (`page`, `pageSize`) |
+| GET | `/api/v1/combos/:comboId` | Public details of an active combo |
+| POST | `/api/v1/combos` | Create a snack combo (`admin`) |
+| PATCH | `/api/v1/combos/:comboId` | Update a snack combo (`admin`) |
+| DELETE | `/api/v1/combos/:comboId` | Delete an unused snack combo (`admin`) |
+| GET | `/api/v1/ticket-prices` | List chain-wide ticket price rules (`format`, `seatType`, `includeInactive`, `page`, `pageSize`) |
+| PUT | `/api/v1/ticket-prices` | Bulk upsert ticket price rules by `format` + `seatType` (`admin`) |
+| PATCH | `/api/v1/ticket-prices/:priceId` | Update a ticket price rule (`admin`) |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 
