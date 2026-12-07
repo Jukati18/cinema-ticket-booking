@@ -3,7 +3,7 @@
 Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and reports.
 
 - Port: `3001` · Database: `cinema_core` (PostgreSQL 17) · Health: `GET /health`
-- `src/` layout: `config/` (env), `routes/`, `controllers/`, `services/` (business logic), `repositories/` (Knex), `middlewares/`, `schemas/` (zod), `utils/`.
+- `src/` layout: `config/` (env), `routes/`, `controllers/`, `services/` (business logic), `repositories/` (Knex), `jobs/` (UC22 hold expiry cleanup), `middlewares/`, `schemas/` (zod), `utils/`.
 - `db/` layout: `migrations/` (Knex schema), `seeds/` (idempotent demo data), `seed-data/` (deterministic catalog/layout/schedule builders), `migrate-and-seed.js`, `db-check.js`.
 - Run: `npm run dev` · Migrate: `npm run db:migrate` · Roll back: `npm run db:rollback` · Seed: `npm run db:seed`
 - Test: `npm test` · Coverage: `npm run test:coverage` (target ≥ 60%) · Lint: `npm run lint`

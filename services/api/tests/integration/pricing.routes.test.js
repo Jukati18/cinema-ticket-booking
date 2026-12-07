@@ -41,10 +41,9 @@ describe('Ticket prices and snack combos endpoints (/api/v1/combos, /api/v1/tick
       if (createdComboIds.length > 0) {
         await testDb('combos').whereIn('id', createdComboIds).del();
       }
-      // Ensure 2D standard seed price is restored to 75000
       await testDb('ticket_prices')
-        .where({ format: '2D', seat_type: 'standard' })
-        .update({ amount: 75000, is_active: true });
+        .where({ format: '3D', seat_type: 'couple' })
+        .update({ amount: 230000, is_active: true });
       await testDb.destroy();
     }
   });
@@ -229,24 +228,24 @@ describe('Ticket prices and snack combos endpoints (/api/v1/combos, /api/v1/tick
         .put('/api/v1/ticket-prices')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          prices: [{ format: '2D', seatType: 'standard', priceAmount: 80000, isActive: true }],
+          prices: [{ format: '3D', seatType: 'couple', priceAmount: 240000, isActive: true }],
         });
       expect(upserted.status).toBe(200);
       expect(upserted.body.data[0]).toMatchObject({
-        format: '2D',
-        seatType: 'standard',
-        priceAmount: 80000,
+        format: '3D',
+        seatType: 'couple',
+        priceAmount: 240000,
       });
 
       const priceId = upserted.body.data[0].id;
 
-      // PATCH single rule back to 75000
+      // PATCH single rule back to 230000
       const patched = await request(app)
         .patch(`/api/v1/ticket-prices/${priceId}`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ priceAmount: 75000 });
+        .send({ priceAmount: 230000 });
       expect(patched.status).toBe(200);
-      expect(patched.body.data.priceAmount).toBe(75000);
+      expect(patched.body.data.priceAmount).toBe(230000);
 
       const missingPatch = await request(app)
         .patch('/api/v1/ticket-prices/00000000-0000-4000-8000-000000000999')
