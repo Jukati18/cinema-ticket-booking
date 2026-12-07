@@ -245,4 +245,100 @@ export class BookingsRepository {
     const hold = await conn('seat_holds').where({ id: booking.seat_hold_id }).forUpdate().first();
     return { booking, hold };
   }
+
+  async findBookingForLookup({ bookingCode, email }, conn = this.db) {
+    const row = await conn('bookings as b')
+      .join('showtimes as st', 'st.id', 'b.showtime_id')
+      .join('movies as m', 'm.id', 'st.movie_id')
+      .join('auditoriums as a', 'a.id', 'st.auditorium_id')
+      .join('cinemas as c', 'c.id', 'a.cinema_id')
+      .where('b.booking_code', bookingCode)
+      .whereRaw('lower(b.contact_email) = lower(?)', [email])
+      .whereIn('b.status', ['confirmed', 'cancelled'])
+      .select(
+        'b.id',
+        'b.booking_code',
+        'b.status',
+        'b.contact_name',
+        'b.contact_email',
+        'b.contact_phone',
+        'b.total_amount',
+        'b.refund_status',
+        'b.refunded_amount',
+        'b.paid_at',
+        'b.cancelled_at',
+        'st.format',
+        'st.starts_at',
+        'st.status as showtime_status',
+        'm.title as movie_title',
+        'c.name as cinema_name',
+        'a.name as auditorium_name',
+      )
+      .first();
+
+    if (!row) return null;
+
+    const [seats, combos, tickets] = await Promise.all([
+      conn('booking_seats as bs')
+        .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
+        .join('seats as s', 's.id', 'ss.seat_id')
+        .where('bs.booking_id', row.id)
+        .select('s.row_label', 's.seat_number', 's.seat_type', 's.capacity')
+        .orderBy('s.row_position', 'asc')
+        .orderBy('s.column_position', 'asc'),
+      conn('booking_combos as bc')
+        .join('combos as cb', 'cb.id', 'bc.combo_id')
+        .where('bc.booking_id', row.id)
+        .select('cb.name', 'bc.quantity', 'bc.unit_price')
+        .orderBy('cb.name', 'asc'),
+      conn('tickets as t')
+        .join('booking_seats as bs', 'bs.id', 't.booking_seat_id')
+        .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
+        .join('seats as s', 's.id', 'ss.seat_id')
+        .where('bs.booking_id', row.id)
+        .select('t.status', 's.row_label', 's.seat_number')
+        .orderBy('s.row_position', 'asc')
+        .orderBy('s.column_position', 'asc'),
+    ]);
+
+    return {
+      ...row,
+      seats,
+      combos,
+      tickets,
+    };
+  }
+
+  async findBookingForCancellation({ bookingId, bookingCode, email }, conn) {
+    const qb = conn('bookings as b')
+      .join('showtimes as st', 'st.id', 'b.showtime_id')
+      .select(
+        'b.id',
+        'b.booking_code',
+        'b.user_id',
+        'b.showtime_id',
+        'b.status',
+        'b.payment_id',
+        'b.total_amount',
+        'st.status as showtime_status',
+        'st.starts_at as showtime_starts_at',
+      )
+      .forUpdate('b');
+
+    if (bookingId) {
+      qb.where('b.id', bookingId);
+    } else {
+      qb.where('b.booking_code', bookingCode).whereRaw('lower(b.contact_email) = lower(?)', [email]);
+    }
+
+    const row = await qb.first();
+    if (!row) return null;
+
+    const tickets = await conn('tickets as t')
+      .join('booking_seats as bs', 'bs.id', 't.booking_seat_id')
+      .where('bs.booking_id', row.id)
+      .select('t.id', 't.status');
+
+    return { ...row, tickets };
+  }
 }

@@ -53,6 +53,9 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | POST | `/api/v1/bookings` | Create a `pending_payment` booking from an active hold (Guest `X-Booking-Token` or Customer `Bearer`, `Idempotency-Key`) |
 | GET | `/api/v1/bookings/:bookingId` | Poll booking status and retrieve e-tickets (`Cache-Control: no-store`) |
 | POST | `/api/v1/bookings/:bookingId/payments` | Initiate simulated payment via Payment Service (`Idempotency-Key`) |
+| POST | `/api/v1/bookings/lookup` | Public guest booking lookup by `bookingCode` + `email` with masked PII (`Cache-Control: no-store`) |
+| POST | `/api/v1/bookings/cancellation` | Cancel a confirmed guest booking ≥ 120 min before showtime (`Idempotency-Key`) |
+| POST | `/api/v1/bookings/:bookingId/cancellation` | Cancel a confirmed customer booking (`Bearer`, `Idempotency-Key`) |
 | POST | `/api/v1/internal/webhooks/payments` | Receive HMAC-SHA256 signed payment/refund webhook from Payment Service |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.

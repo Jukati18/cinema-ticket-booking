@@ -40,3 +40,11 @@ export function forgotPasswordRateLimit(options = {}) {
     message: 'Too many password reset attempts',
   });
 }
+
+export function lookupRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? 15 * 60 * 1000,
+    limit: options.limit ?? 5,
+    message: 'Too many booking lookup attempts',
+  });
+}

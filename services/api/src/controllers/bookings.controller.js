@@ -1,5 +1,6 @@
 import {
   createPaymentSchema,
+  guestBookingCredentialSchema,
   parseCreateBookingBody,
   parseIdempotencyKeyHeader,
   paymentWebhookSchema,
@@ -85,6 +86,41 @@ export function createBookingsController(bookingsService, authService) {
           payload,
         });
         res.json(ack);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    lookupBooking: async (req, res, next) => {
+      try {
+        const body = parseBody(guestBookingCredentialSchema, req.body);
+        const payload = await bookingsService.lookupBooking(body);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(payload);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    cancelGuestBooking: async (req, res, next) => {
+      try {
+        const idempotencyKey = parseIdempotencyKeyHeader(req);
+        const body = parseBody(guestBookingCredentialSchema, req.body);
+        const result = await bookingsService.cancelGuestBooking(body, idempotencyKey);
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(result.status).json(result.body);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    cancelCustomerBooking: async (req, res, next) => {
+      try {
+        const bookingId = parseUuidParam(req.params.bookingId, 'bookingId');
+        const idempotencyKey = parseIdempotencyKeyHeader(req);
+        const result = await bookingsService.cancelCustomerBooking(bookingId, req.auth.userId, idempotencyKey);
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(result.status).json(result.body);
       } catch (error) {
         next(error);
       }

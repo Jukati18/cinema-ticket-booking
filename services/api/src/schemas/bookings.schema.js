@@ -4,6 +4,23 @@ import { parseBody } from '../utils/query.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE_REGEX = /^0[0-9]{9,10}$/;
+const BOOKING_CODE_REGEX = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+
+export const guestBookingCredentialSchema = z
+  .object({
+    bookingCode: z
+      .string()
+      .trim()
+      .transform((val) => val.toUpperCase())
+      .refine((val) => BOOKING_CODE_REGEX.test(val), 'Invalid booking code format'),
+    email: z
+      .string()
+      .trim()
+      .max(254)
+      .email()
+      .transform((val) => val.toLowerCase()),
+  })
+  .strict();
 
 export const createBookingSchema = z
   .object({

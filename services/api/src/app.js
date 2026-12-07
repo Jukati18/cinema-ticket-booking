@@ -108,7 +108,7 @@ export function createApp(options = {}) {
   app.use('/api/v1', createShowtimesRouter(showtimesService, authService));
   app.use('/api/v1', createHoldsRouter(holdsService, authService));
   app.use('/api/v1', createPricingRouter(pricingService, authService));
-  app.use('/api/v1', createBookingsRouter(bookingsService, authService));
+  app.use('/api/v1', createBookingsRouter(bookingsService, authService, { lookupLimiter: options.lookupLimiter }));
 
   app.use((req, res) => {
     const error = new ApiError(404, 'NOT_FOUND', 'Route not found');

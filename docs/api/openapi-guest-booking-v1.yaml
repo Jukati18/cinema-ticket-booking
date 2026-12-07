@@ -2646,6 +2646,59 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /bookings/{bookingId}/cancellation:
+    post:
+      tags: [Bookings & Payments]
+      operationId: cancelCustomerBooking
+      summary: Cancel an authenticated customer's booking according to policy (UC08)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Booking cancelled and refund initiated
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingCancellationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Cancellation disallowed by policy or idempotency payload mismatch (`CANCELLATION_NOT_ALLOWED`, `IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   # ---------- Payment Service & Webhook (Internal Server-to-Server) ----------
   /internal/payments:
     servers:

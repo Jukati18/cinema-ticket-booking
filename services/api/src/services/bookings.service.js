@@ -5,6 +5,39 @@ import { ApiError } from '../utils/api-error.js';
 
 const WEBHOOK_MAX_SKEW_SECONDS = 300;
 const GUEST_TERMINAL_READ_WINDOW_MS = 30 * 60_000;
+const CANCELLATION_CUTOFF_MINUTES = 120;
+
+export function maskName(fullName) {
+  return String(fullName ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => (part.length <= 1 ? '*' : `${part[0]}${'*'.repeat(part.length - 1)}`))
+    .join(' ');
+}
+
+export function maskEmail(email) {
+  const str = String(email ?? '').trim();
+  const atIdx = str.indexOf('@');
+  if (atIdx <= 0) return '***';
+  const local = str.slice(0, atIdx);
+  const domain = str.slice(atIdx);
+  return `${local[0]}${'*'.repeat(Math.max(1, local.length - 1))}${domain}`;
+}
+
+export function maskPhone(phone) {
+  const str = String(phone ?? '').trim();
+  if (str.length <= 6) return '*'.repeat(str.length);
+  return `${str.slice(0, 3)}${'*'.repeat(str.length - 6)}${str.slice(-3)}`;
+}
+
+function isBookingCancellable({ bookingStatus, showtimeStatus, showtimeStartsAt, tickets }, now = new Date()) {
+  if (bookingStatus !== 'confirmed') return false;
+  if (showtimeStatus !== 'on_sale') return false;
+  if ((tickets ?? []).some((t) => t.status === 'used')) return false;
+  const cutoffMs = new Date(showtimeStartsAt).getTime() - CANCELLATION_CUTOFF_MINUTES * 60_000;
+  return now.getTime() <= cutoffMs;
+}
 
 function toIsoString(value) {
   if (!value) return null;
@@ -626,5 +659,194 @@ export class BookingsService {
     }
 
     return { data: result.ack };
+  }
+
+  async lookupBooking({ bookingCode, email }) {
+    const row = await this.bookingsRepository.findBookingForLookup({ bookingCode, email });
+    if (!row) {
+      throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+    }
+
+    const canCancel = isBookingCancellable({
+      bookingStatus: row.status,
+      showtimeStatus: row.showtime_status,
+      showtimeStartsAt: row.starts_at,
+      tickets: row.tickets,
+    });
+
+    return {
+      data: {
+        bookingCode: row.booking_code,
+        status: row.status,
+        showtime: {
+          movieTitle: row.movie_title,
+          cinemaName: row.cinema_name,
+          auditoriumName: row.auditorium_name,
+          format: row.format,
+          startTime: toIsoString(row.starts_at),
+        },
+        seats: (row.seats ?? []).map((s) => ({
+          label: `${s.row_label}${s.seat_number}`,
+          type: s.seat_type,
+          capacity: Number(s.capacity),
+        })),
+        combos: (row.combos ?? []).map((c) => ({
+          name: c.name,
+          quantity: Number(c.quantity),
+          unitAmount: Number(c.unit_price),
+          lineAmount: Number(c.unit_price) * Number(c.quantity),
+        })),
+        totalAmount: Number(row.total_amount),
+        contact: {
+          fullName: maskName(row.contact_name),
+          email: maskEmail(row.contact_email),
+          phone: maskPhone(row.contact_phone),
+        },
+        refundStatus: row.refund_status,
+        refundedAmount: Number(row.refunded_amount),
+        tickets: (row.tickets ?? []).map((t) => ({
+          seatLabel: `${t.row_label}${t.seat_number}`,
+          status: t.status,
+        })),
+        canCancel,
+        paidAt: toIsoString(row.paid_at),
+        cancelledAt: toIsoString(row.cancelled_at),
+      },
+    };
+  }
+
+  async cancelGuestBooking({ bookingCode, email }, idempotencyKey) {
+    return this.#cancelBooking({
+      owner: `guest:${bookingCode}:${email}`,
+      endpoint: 'POST /api/v1/bookings/cancellation',
+      requestPayload: { bookingCode, email },
+      lookup: { bookingCode, email },
+      idempotencyKey,
+    });
+  }
+
+  async cancelCustomerBooking(bookingId, userId, idempotencyKey) {
+    return this.#cancelBooking({
+      owner: `user:${userId}`,
+      endpoint: `POST /api/v1/bookings/${bookingId}/cancellation`,
+      requestPayload: { bookingId },
+      lookup: { bookingId, userId },
+      idempotencyKey,
+    });
+  }
+
+  async #cancelBooking({ owner, endpoint, requestPayload, lookup, idempotencyKey }) {
+    const requestHash = hashPayload(requestPayload);
+
+    return this.bookingsRepository.transaction(async (trx) => {
+      const now = new Date();
+      const existingIdemp = await this.bookingsRepository.findIdempotencyRecord(
+        { owner, endpoint, key: idempotencyKey },
+        trx,
+        { lock: true },
+      );
+      if (existingIdemp) {
+        if (existingIdemp.request_hash !== requestHash) {
+          throw new ApiError(
+            422,
+            'IDEMPOTENCY_KEY_CONFLICT',
+            'Idempotency-Key was already used with a different cancellation payload',
+          );
+        }
+        return { status: existingIdemp.response_status, body: existingIdemp.response_body };
+      }
+
+      const booking = await this.bookingsRepository.findBookingForCancellation(lookup, trx);
+      if (!booking || (lookup.userId && booking.user_id !== lookup.userId)) {
+        throw new ApiError(404, 'NOT_FOUND', 'Booking not found');
+      }
+
+      if (booking.status !== 'confirmed') {
+        throw new ApiError(422, 'CANCELLATION_NOT_ALLOWED', 'Only confirmed bookings can be cancelled');
+      }
+      if (booking.showtime_status !== 'on_sale') {
+        throw new ApiError(422, 'CANCELLATION_NOT_ALLOWED', 'Showtime is no longer open for cancellation');
+      }
+      if (booking.tickets.some((t) => t.status === 'used')) {
+        throw new ApiError(
+          422,
+          'CANCELLATION_NOT_ALLOWED',
+          'Booking cannot be cancelled because a ticket has already been used',
+        );
+      }
+      const cutoffMs = new Date(booking.showtime_starts_at).getTime() - CANCELLATION_CUTOFF_MINUTES * 60_000;
+      if (now.getTime() > cutoffMs) {
+        throw new ApiError(
+          422,
+          'CANCELLATION_NOT_ALLOWED',
+          'Booking cannot be cancelled within 120 minutes of showtime start',
+        );
+      }
+
+      const ticketIds = booking.tickets.map((t) => t.id);
+      if (ticketIds.length > 0) {
+        await trx('tickets').whereIn('id', ticketIds).update({ status: 'cancelled' });
+      }
+
+      await trx('showtime_seats')
+        .where({ showtime_id: booking.showtime_id, current_booking_id: booking.id })
+        .update({
+          status: 'available',
+          current_booking_id: null,
+          updated_at: now,
+        });
+
+      let refundStatus = 'pending';
+      if (booking.payment_id && this.paymentClient) {
+        const refund = await this.paymentClient.createRefund(
+          {
+            paymentId: booking.payment_id,
+            bookingId: booking.id,
+            totalAmount: Number(booking.total_amount),
+            reason: 'booking_cancelled',
+          },
+          { idempotencyKey },
+        );
+        if (refund?.status === 'succeeded') {
+          refundStatus = 'succeeded';
+        }
+      }
+
+      const refundedAmount = refundStatus === 'succeeded' ? Number(booking.total_amount) : 0;
+
+      await trx('bookings').where({ id: booking.id }).update({
+        status: 'cancelled',
+        cancelled_at: now,
+        refund_status: refundStatus,
+        refunded_amount: refundedAmount,
+        updated_at: now,
+      });
+
+      const responseBody = {
+        data: {
+          bookingCode: booking.booking_code,
+          status: 'cancelled',
+          cancelledAt: toIsoString(now),
+          refundStatus,
+          refundedAmount,
+          totalAmount: Number(booking.total_amount),
+        },
+      };
+
+      await this.bookingsRepository.saveIdempotencyRecord(
+        {
+          owner,
+          endpoint,
+          key: idempotencyKey,
+          requestHash,
+          responseStatus: 200,
+          responseBody,
+          expiresAt: new Date(now.getTime() + 86_400_000),
+        },
+        trx,
+      );
+
+      return { status: 200, body: responseBody };
+    });
   }
 }
