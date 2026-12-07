@@ -7,12 +7,14 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env.js';
 import { db } from './db/client.js';
 import { AuthRepository } from './repositories/auth.repository.js';
+import { BookingsRepository } from './repositories/bookings.repository.js';
 import { CatalogRepository } from './repositories/catalog.repository.js';
 import { HoldsRepository } from './repositories/holds.repository.js';
 import { PricingRepository } from './repositories/pricing.repository.js';
 import { ScreensRepository } from './repositories/screens.repository.js';
 import { ShowtimesRepository } from './repositories/showtimes.repository.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createBookingsRouter } from './routes/bookings.routes.js';
 import { createCatalogRouter } from './routes/catalog.routes.js';
 import healthRouter from './routes/health.routes.js';
 import { createHoldsRouter } from './routes/holds.routes.js';
@@ -22,6 +24,7 @@ import { createScreensRouter } from './routes/screens.routes.js';
 import { createShowtimesRouter } from './routes/showtimes.routes.js';
 import { globalRateLimit } from './middlewares/rate-limit.middleware.js';
 import { AuthService } from './services/auth.service.js';
+import { BookingsService } from './services/bookings.service.js';
 import { CatalogService } from './services/catalog.service.js';
 import { HoldsService } from './services/holds.service.js';
 import { PricingService } from './services/pricing.service.js';
@@ -29,6 +32,7 @@ import { ScreensService } from './services/screens.service.js';
 import { ShowtimesService } from './services/showtimes.service.js';
 import { ApiError, errorBody } from './utils/api-error.js';
 import { logger } from './utils/logger.js';
+import { createNotificationClient, createPaymentClient } from './utils/service-clients.js';
 
 export function createApp(options = {}) {
   const app = express();
@@ -41,6 +45,27 @@ export function createApp(options = {}) {
   const holdsService =
     options.holdsService ?? new HoldsService(new HoldsRepository(database), { holdTtlSeconds: options.holdTtlSeconds });
   const pricingService = options.pricingService ?? new PricingService(new PricingRepository(database));
+  const paymentClient =
+    options.paymentClient ??
+    createPaymentClient({
+      baseUrl: env.PAYMENT_SERVICE_URL,
+      apiKey: env.PAYMENT_API_KEY,
+    });
+  const notificationClient =
+    options.notificationClient ??
+    createNotificationClient({
+      baseUrl: env.NOTIFICATION_SERVICE_URL,
+      apiKey: env.INTERNAL_API_KEY,
+      logger: appLogger,
+    });
+  const bookingsService =
+    options.bookingsService ??
+    new BookingsService(new BookingsRepository(database), {
+      paymentClient,
+      notificationClient,
+      webhookSecret: options.webhookSecret ?? env.WEBHOOK_SECRET,
+      logger: appLogger,
+    });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -64,7 +89,14 @@ export function createApp(options = {}) {
       },
     }),
   );
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    }),
+  );
   app.use(cookieParser());
 
   app.use('/health', healthRouter);
@@ -76,6 +108,7 @@ export function createApp(options = {}) {
   app.use('/api/v1', createShowtimesRouter(showtimesService, authService));
   app.use('/api/v1', createHoldsRouter(holdsService, authService));
   app.use('/api/v1', createPricingRouter(pricingService, authService));
+  app.use('/api/v1', createBookingsRouter(bookingsService, authService));
 
   app.use((req, res) => {
     const error = new ApiError(404, 'NOT_FOUND', 'Route not found');

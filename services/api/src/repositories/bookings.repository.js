@@ -1,0 +1,248 @@
+import { randomBytes } from 'node:crypto';
+
+const BOOKING_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function generateBookingCode() {
+  const bytes = randomBytes(8);
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += BOOKING_CODE_ALPHABET[bytes[i] % BOOKING_CODE_ALPHABET.length];
+  }
+  return code;
+}
+
+export class BookingsRepository {
+  constructor(db) {
+    this.db = db;
+  }
+
+  transaction(callback) {
+    return this.db.transaction(callback);
+  }
+
+  async findIdempotencyRecord({ owner, endpoint, key }, conn = this.db, { lock = false } = {}) {
+    const qb = conn('idempotency_keys')
+      .where({ owner, endpoint, key })
+      .andWhere('expires_at', '>', conn.fn.now());
+    if (lock) qb.forUpdate();
+    return (await qb.first()) ?? null;
+  }
+
+  async saveIdempotencyRecord({ owner, endpoint, key, requestHash, responseStatus, responseBody, expiresAt }, conn = this.db) {
+    await conn('idempotency_keys')
+      .insert({
+        owner,
+        endpoint,
+        key,
+        request_hash: requestHash,
+        response_status: responseStatus,
+        response_body: JSON.stringify(responseBody),
+        expires_at: expiresAt,
+      })
+      .onConflict(['owner', 'endpoint', 'key'])
+      .merge({
+        request_hash: requestHash,
+        response_status: responseStatus,
+        response_body: JSON.stringify(responseBody),
+        expires_at: expiresAt,
+      });
+  }
+
+  async findHoldForBooking(holdId, conn) {
+    return (
+      (await conn('seat_holds as sh')
+        .join('showtimes as st', 'st.id', 'sh.showtime_id')
+        .leftJoin('bookings as b', 'b.seat_hold_id', 'sh.id')
+        .where('sh.id', holdId)
+        .select(
+          'sh.id',
+          'sh.showtime_id',
+          'sh.user_id',
+          'sh.hold_token_hash',
+          'sh.status',
+          'sh.expires_at',
+          'st.format as showtime_format',
+          'st.starts_at as showtime_starts_at',
+          'st.status as showtime_status',
+          'b.id as existing_booking_id',
+        )
+        .forUpdate('sh')
+        .first()) ?? null
+    );
+  }
+
+  async listHeldSeatRowsForBooking(holdId, conn) {
+    return conn('showtime_seats as ss')
+      .join('seats as s', 's.id', 'ss.seat_id')
+      .where('ss.current_hold_id', holdId)
+      .select('ss.id as showtime_seat_id', 's.id as seat_id', 's.row_label', 's.seat_number', 's.seat_type', 's.capacity')
+      .orderBy('s.row_position', 'asc')
+      .orderBy('s.column_position', 'asc');
+  }
+
+  async getPriceMapForFormat(format, conn = this.db) {
+    const rows = await conn('ticket_prices').where({ format, is_active: true }).select('seat_type', 'amount');
+    return new Map(rows.map((r) => [r.seat_type, Number(r.amount)]));
+  }
+
+  async findCombosByIds(comboIds, conn) {
+    if (comboIds.length === 0) return [];
+    return conn('combos').whereIn('id', comboIds).select('id', 'name', 'price', 'is_active');
+  }
+
+  async insertBookingWithLines({ booking, seats, combos }, conn) {
+    const [inserted] = await conn('bookings').insert(booking).returning(['id']);
+
+    if (seats.length > 0) {
+      await conn('booking_seats').insert(
+        seats.map((s) => ({
+          booking_id: inserted.id,
+          showtime_seat_id: s.showtimeSeatId,
+          unit_price: s.unitPrice,
+        })),
+      );
+    }
+
+    if (combos.length > 0) {
+      await conn('booking_combos').insert(
+        combos.map((c) => ({
+          booking_id: inserted.id,
+          combo_id: c.comboId,
+          quantity: c.quantity,
+          unit_price: c.unitPrice,
+        })),
+      );
+    }
+
+    return inserted.id;
+  }
+
+  async findBookingDetailById(bookingId, conn = this.db) {
+    const row = await conn('bookings as b')
+      .join('seat_holds as sh', 'sh.id', 'b.seat_hold_id')
+      .join('showtimes as st', 'st.id', 'b.showtime_id')
+      .join('movies as m', 'm.id', 'st.movie_id')
+      .join('auditoriums as a', 'a.id', 'st.auditorium_id')
+      .join('cinemas as c', 'c.id', 'a.cinema_id')
+      .where('b.id', bookingId)
+      .select(
+        'b.id',
+        'b.seat_hold_id',
+        'b.booking_code',
+        'b.user_id',
+        'b.showtime_id',
+        'b.contact_name',
+        'b.contact_email',
+        'b.contact_phone',
+        'b.status',
+        'b.created_at',
+        'b.payment_due_at',
+        'b.payment_id',
+        'b.paid_at',
+        'b.cancelled_at',
+        'b.seats_amount',
+        'b.combos_amount',
+        'b.total_amount',
+        'b.refund_status',
+        'b.refunded_amount',
+        'sh.hold_token_hash',
+        'sh.created_at as hold_created_at',
+        'st.format',
+        'st.starts_at',
+        'm.title as movie_title',
+        'c.name as cinema_name',
+        'a.name as auditorium_name',
+      )
+      .first();
+
+    if (!row) return null;
+
+    const [seats, combos, tickets, paymentEvents] = await Promise.all([
+      conn('booking_seats as bs')
+        .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
+        .join('seats as s', 's.id', 'ss.seat_id')
+        .where('bs.booking_id', bookingId)
+        .select('s.id', 's.row_label', 's.seat_number', 's.seat_type', 's.capacity', 'bs.unit_price')
+        .orderBy('s.row_position', 'asc')
+        .orderBy('s.column_position', 'asc'),
+      conn('booking_combos as bc')
+        .join('combos as cb', 'cb.id', 'bc.combo_id')
+        .where('bc.booking_id', bookingId)
+        .select('cb.id as combo_id', 'cb.name', 'bc.quantity', 'bc.unit_price')
+        .orderBy('cb.name', 'asc'),
+      conn('tickets as t')
+        .join('booking_seats as bs', 'bs.id', 't.booking_seat_id')
+        .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
+        .join('seats as s', 's.id', 'ss.seat_id')
+        .where('bs.booking_id', bookingId)
+        .select('t.id', 't.qr_token', 't.status', 't.issued_at', 't.checked_in_at', 's.row_label', 's.seat_number')
+        .orderBy('s.row_position', 'asc')
+        .orderBy('s.column_position', 'asc'),
+      conn('payment_events')
+        .where({ booking_id: bookingId })
+        .whereIn('event_type', ['payment.succeeded', 'payment.failed', 'payment.expired'])
+        .orderBy('occurred_at', 'desc')
+        .orderBy('processed_at', 'desc')
+        .first(),
+    ]);
+
+    return {
+      ...row,
+      seats,
+      combos,
+      tickets,
+      latestPaymentEvent: paymentEvents ?? null,
+    };
+  }
+
+  async findBookingForPayment(bookingId, conn) {
+    return (
+      (await conn('bookings as b')
+        .join('seat_holds as sh', 'sh.id', 'b.seat_hold_id')
+        .where('b.id', bookingId)
+        .select(
+          'b.id',
+          'b.user_id',
+          'b.status',
+          'b.payment_due_at',
+          'b.payment_id',
+          'b.total_amount',
+          'sh.hold_token_hash',
+        )
+        .forUpdate('b')
+        .first()) ?? null
+    );
+  }
+
+  async setPendingPaymentId(bookingId, paymentId, conn = this.db) {
+    await conn('bookings')
+      .where({ id: bookingId })
+      .update({
+        payment_id: paymentId,
+        updated_at: conn.fn.now(),
+      });
+  }
+
+  async findPaymentEventById(eventId, conn) {
+    return (await conn('payment_events').where({ event_id: eventId }).first()) ?? null;
+  }
+
+  async insertPaymentEvent(event, conn) {
+    await conn('payment_events').insert({
+      event_id: event.eventId,
+      booking_id: event.bookingId,
+      payment_id: event.paymentId,
+      refund_id: event.refundId,
+      event_type: event.eventType,
+      amount: event.totalAmount,
+      occurred_at: event.occurredAt,
+    });
+  }
+
+  async findBookingAndHoldForWebhook(bookingId, conn) {
+    const booking = await conn('bookings').where({ id: bookingId }).forUpdate().first();
+    if (!booking) return null;
+    const hold = await conn('seat_holds').where({ id: booking.seat_hold_id }).forUpdate().first();
+    return { booking, hold };
+  }
+}

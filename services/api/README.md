@@ -50,6 +50,10 @@ Movies, cinemas, auditoriums, seats, showtimes, bookings, authentication, and re
 | GET | `/api/v1/ticket-prices` | List chain-wide ticket price rules (`format`, `seatType`, `includeInactive`, `page`, `pageSize`) |
 | PUT | `/api/v1/ticket-prices` | Bulk upsert ticket price rules by `format` + `seatType` (`admin`) |
 | PATCH | `/api/v1/ticket-prices/:priceId` | Update a ticket price rule (`admin`) |
+| POST | `/api/v1/bookings` | Create a `pending_payment` booking from an active hold (Guest `X-Booking-Token` or Customer `Bearer`, `Idempotency-Key`) |
+| GET | `/api/v1/bookings/:bookingId` | Poll booking status and retrieve e-tickets (`Cache-Control: no-store`) |
+| POST | `/api/v1/bookings/:bookingId/payments` | Initiate simulated payment via Payment Service (`Idempotency-Key`) |
+| POST | `/api/v1/internal/webhooks/payments` | Receive HMAC-SHA256 signed payment/refund webhook from Payment Service |
 
 `/me` requires an access token in `Authorization: Bearer <token>`. Every authenticated request reloads the account from PostgreSQL, so role, cinema assignment, and account status changes apply immediately. Responses never expose password hashes or refresh tokens.
 
