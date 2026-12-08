@@ -4,6 +4,7 @@ const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.body.password',
+  'req.body.qrToken',
   'res.headers.set-cookie',
   'accessToken',
   'refreshToken',

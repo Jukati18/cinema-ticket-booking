@@ -2,10 +2,11 @@ import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { ApiError, errorBody } from '../utils/api-error.js';
 
-function createLimiter({ windowMs, limit, message }) {
+function createLimiter({ windowMs, limit, message, keyGenerator }) {
   return rateLimit({
     windowMs,
     limit,
+    ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipFailedRequests: true,
@@ -46,5 +47,14 @@ export function lookupRateLimit(options = {}) {
     windowMs: options.windowMs ?? 15 * 60 * 1000,
     limit: options.limit ?? 5,
     message: 'Too many booking lookup attempts',
+  });
+}
+
+export function checkInRateLimit() {
+  return createLimiter({
+    windowMs: 60_000,
+    limit: 60,
+    keyGenerator: (req) => req.auth.userId,
+    message: 'Too many check-in requests',
   });
 }

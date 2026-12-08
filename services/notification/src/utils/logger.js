@@ -3,6 +3,11 @@ import pino from 'pino';
 const redactPaths = [
   "req.headers['x-api-key']",
   'req.body.recipient.email',
+  'req.body.tickets',
+  'tickets',
+  '*.tickets',
+  'qrToken',
+  '*.qrToken',
   'recipient.email',
   '*.recipient.email',
 ];

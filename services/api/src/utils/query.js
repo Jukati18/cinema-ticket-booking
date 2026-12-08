@@ -35,7 +35,7 @@ export function parsePagination(query = {}) {
 
   if (query.page !== undefined) {
     const raw = String(query.page);
-    if (!POSITIVE_INT_REGEX.test(raw)) {
+    if (!POSITIVE_INT_REGEX.test(raw) || !Number.isSafeInteger(Number(raw))) {
       details.push({
         field: 'page',
         code: 'invalid_page',
@@ -66,11 +66,15 @@ export function parsePagination(query = {}) {
     }
   }
 
+  const offset = (page - 1) * pageSize;
+  if (!Number.isSafeInteger(offset)) {
+    details.push({ field: 'page', code: 'invalid_page', message: 'Page offset is too large' });
+  }
   if (details.length > 0) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Pagination parameters are invalid', details);
   }
 
-  return { page, pageSize, offset: (page - 1) * pageSize };
+  return { page, pageSize, offset };
 }
 
 export function buildPaginationMeta(page, pageSize, totalItems) {
