@@ -5,6 +5,7 @@
  * - ticket_prices (chain-wide per format + seat_type), combos (chain-wide)
  */
 export async function up(knex) {
+  await knex.raw('CREATE EXTENSION IF NOT EXISTS pgcrypto');
   const uuidPk = (t) => t.uuid('id').primary().defaultTo(knex.raw('gen_random_uuid()'));
   const timestamps = (t) => {
     t.timestamp('created_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
