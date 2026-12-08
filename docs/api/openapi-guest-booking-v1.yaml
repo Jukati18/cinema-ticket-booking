@@ -12,7 +12,8 @@ info:
     5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
     6. Booking confirmation email (`POST /internal/notifications/booking-confirmation`)
     7. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
-    8. Ticket check-in for cinema staff and managers (`POST /tickets/check-in`, UC18)
+    8. Customer booking history (`GET /me/bookings`)
+    9. Ticket check-in for cinema staff and managers (`POST /tickets/check-in`, UC18)
 
     ### Frozen Conventions (v1.0)
     - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
@@ -113,7 +114,8 @@ paths:
       description: |
         Accepts a confirmed booking snapshot from the Core service and submits one HTML and plain-text
         email to SMTP. A `202` response means SMTP accepted the message; it does not mean the recipient read it.
-        SCRUM-20 does not add QR attachments, persistence, retries, or idempotency.
+        If `tickets` is supplied, the message includes one PNG QR attachment for each booked seat.
+        Core is responsible for delivery tracking and retries.
       security:
         - ServiceApiKeyAuth: []
       requestBody:
@@ -134,6 +136,11 @@ paths:
                 format: 2D
                 startTime: "2026-11-30T07:00:00.000Z"
               seatLabels: [B01, B02]
+              tickets:
+                - seatLabel: B01
+                  qrToken: tk_demo_B01
+                - seatLabel: B02
+                  qrToken: tk_demo_B02
       responses:
         "202":
           description: Email accepted by SMTP
@@ -232,6 +239,61 @@ paths:
                     properties:
                       user:
                         $ref: "#/components/schemas/ProfileUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /me/bookings:
+    get:
+      tags: [Account]
+      operationId: listMyBookings
+      summary: List the authenticated customer's bookings
+      description: Lists only bookings owned by the authenticated customer, newest first, across all booking statuses. Guest bookings, contact details, and QR credentials are excluded.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: The customer's paginated booking summaries
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CustomerBookingSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                    bookingCode: CB7K3M9P
+                    status: confirmed
+                    createdAt: "2026-11-30T03:00:00.000Z"
+                    movieTitle: Bí mật thành phố
+                    cinemaName: Cinema Quận 1
+                    auditoriumName: Phòng 01
+                    startTime: "2026-11-30T07:00:00.000Z"
+                    seatLabels: [B01, B02]
+                    totalAmount: 150000
+                meta: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3115,6 +3177,38 @@ components:
               maxLength: 32
             - type: "null"
 
+    CustomerBookingSummary:
+      type: object
+      additionalProperties: false
+      required: [id, bookingCode, status, createdAt, movieTitle, cinemaName, auditoriumName, startTime, seatLabels, totalAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        createdAt:
+          type: string
+          format: date-time
+        movieTitle:
+          type: string
+        cinemaName:
+          type: string
+        auditoriumName:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        seatLabels:
+          type: array
+          items:
+            type: string
+        totalAmount:
+          type: integer
+          minimum: 0
+
     PaginationMeta:
       type: object
       required: [page, pageSize, totalItems, totalPages]
@@ -3344,6 +3438,26 @@ components:
             minLength: 1
             maxLength: 20
           examples: [[B01, B02]]
+        tickets:
+          type: array
+          description: Optional QR credentials. If present, supply exactly one ticket for each distinct seat in seatLabels, with a unique credential per ticket.
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [seatLabel, qrToken]
+            properties:
+              seatLabel:
+                type: string
+                minLength: 1
+                maxLength: 20
+              qrToken:
+                type: string
+                minLength: 1
+                maxLength: 512
+                not:
+                  pattern: '[^!-~]'
 
     NotificationAccepted:
       type: object

@@ -9,7 +9,7 @@ describe('notification logger redaction', () => {
     logger.info({
       req: {
         headers: { 'x-api-key': 'super-secret-api-key' },
-        body: { recipient: { email: 'private@example.test' } },
+        body: { recipient: { email: 'private@example.test' }, tickets: [{ qrToken: 'private-qr-fixture' }] },
       },
       recipient: { email: 'private@example.test' },
     });
@@ -17,6 +17,7 @@ describe('notification logger redaction', () => {
     const output = lines.join('');
     expect(output).not.toContain('super-secret-api-key');
     expect(output).not.toContain('private@example.test');
+    expect(output).not.toContain('private-qr-fixture');
     expect(output).toContain('[REDACTED]');
   });
 });
