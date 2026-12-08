@@ -2,10 +2,11 @@ import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { ApiError, errorBody } from '../utils/api-error.js';
 
-function createLimiter({ windowMs, limit, message }) {
+function createLimiter({ windowMs, limit, message, keyGenerator }) {
   return rateLimit({
     windowMs,
     limit,
+    ...(keyGenerator ? { keyGenerator } : {}),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     skipFailedRequests: true,
@@ -38,5 +39,14 @@ export function forgotPasswordRateLimit(options = {}) {
     windowMs: options.windowMs ?? env.FORGOT_PASSWORD_RATE_LIMIT_WINDOW_MS,
     limit: options.limit ?? env.FORGOT_PASSWORD_RATE_LIMIT_MAX,
     message: 'Too many password reset attempts',
+  });
+}
+
+export function checkInRateLimit() {
+  return createLimiter({
+    windowMs: 60_000,
+    limit: 60,
+    keyGenerator: (req) => req.auth.userId,
+    message: 'Too many check-in requests',
   });
 }
