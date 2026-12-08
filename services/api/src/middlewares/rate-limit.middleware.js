@@ -42,6 +42,14 @@ export function forgotPasswordRateLimit(options = {}) {
   });
 }
 
+export function lookupRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? 15 * 60 * 1000,
+    limit: options.limit ?? 5,
+    message: 'Too many booking lookup attempts',
+  });
+}
+
 export function checkInRateLimit() {
   return createLimiter({
     windowMs: 60_000,

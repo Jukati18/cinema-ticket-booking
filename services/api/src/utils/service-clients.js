@@ -1,0 +1,84 @@
+import { ApiError } from '../utils/api-error.js';
+
+export function createPaymentClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+  const root = String(baseUrl).replace(/\/$/, '');
+
+  async function postJson(path, body, { idempotencyKey, demoScenario } = {}) {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Api-Key': apiKey,
+      'Idempotency-Key': idempotencyKey,
+    };
+    if (demoScenario) {
+      headers['X-Demo-Scenario'] = demoScenario;
+    }
+
+    let response;
+    try {
+      response = await fetchImpl(`${root}${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new ApiError(504, 'UPSTREAM_TIMEOUT', 'Payment service did not respond in time');
+      }
+      throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Payment service is temporarily unavailable');
+    }
+
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const code = payload?.error?.code;
+      if (response.status === 409 && code) {
+        throw new ApiError(409, code, payload.error.message ?? 'Payment conflict');
+      }
+      if (response.status === 422 && code) {
+        throw new ApiError(422, code, payload.error.message ?? 'Payment rejected');
+      }
+      if (response.status === 504) {
+        throw new ApiError(504, 'UPSTREAM_TIMEOUT', 'Payment service did not respond in time');
+      }
+      throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'Payment service returned an unexpected error');
+    }
+
+    return payload?.data ?? payload;
+  }
+
+  return {
+    createPayment(body, options) {
+      return postJson('/api/v1/internal/payments', body, options);
+    },
+    createRefund(body, options) {
+      return postJson('/api/v1/internal/refunds', body, options);
+    },
+  };
+}
+
+export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000, logger } = {}) {
+  const root = String(baseUrl).replace(/\/$/, '');
+
+  return {
+    async sendBookingConfirmation(body) {
+      try {
+        const response = await fetchImpl(`${root}/api/v1/internal/notifications/booking-confirmation`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Api-Key': apiKey,
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!response.ok && logger) {
+          logger.warn({ status: response.status, bookingCode: body.bookingCode }, 'Notification service returned non-2xx');
+        }
+      } catch (error) {
+        if (logger) {
+          logger.warn({ err: error, bookingCode: body.bookingCode }, 'Notification delivery failed');
+        }
+      }
+    },
+  };
+}

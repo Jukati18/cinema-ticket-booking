@@ -20,6 +20,11 @@ const schema = z.object({
   FORGOT_PASSWORD_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   FORGOT_PASSWORD_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   HOLD_TTL_SECONDS: z.coerce.number().int().positive().default(420),
+  PAYMENT_SERVICE_URL: z.string().url().default('http://localhost:3002'),
+  PAYMENT_API_KEY: z.string().min(16).default('local-development-payment-api-key-change-me'),
+  WEBHOOK_SECRET: z.string().min(16).default('local-development-webhook-secret-change-me-32'),
+  NOTIFICATION_SERVICE_URL: z.string().url().default('http://localhost:3003'),
+  INTERNAL_API_KEY: z.string().min(16).default('local-notification-api-key-change-me'),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
     context.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'COOKIE_SECURE must be true in production' });
