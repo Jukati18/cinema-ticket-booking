@@ -1789,6 +1789,279 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Combos]
+      operationId: createCombo
+      summary: Create a snack combo (Admin – UC15)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateComboRequest"
+      responses:
+        "201":
+          description: Combo created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Combo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /combos/{comboId}:
+    get:
+      tags: [Combos]
+      operationId: getComboById
+      summary: Get active combo details
+      parameters:
+        - name: comboId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Combo details
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Combo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Combos]
+      operationId: updateCombo
+      summary: Update a snack combo (Admin – UC15)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: comboId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateComboRequest"
+      responses:
+        "200":
+          description: Combo updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Combo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Combos]
+      operationId: deleteCombo
+      summary: Delete an unused snack combo (Admin – UC15)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: comboId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Combo deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /ticket-prices:
+    get:
+      tags: [Catalog]
+      operationId: listTicketPrices
+      summary: List chain-wide ticket price rules (UC15)
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/MovieFormat"
+        - name: seatType
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/SeatType"
+        - name: includeInactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of ticket price rules
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TicketPriceRule"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [Catalog]
+      operationId: upsertTicketPrices
+      summary: Bulk upsert ticket price rules by format and seatType (Admin – UC15)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertTicketPricesRequest"
+      responses:
+        "200":
+          description: Updated ticket price rules
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TicketPriceRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /ticket-prices/{priceId}:
+    patch:
+      tags: [Catalog]
+      operationId: updateTicketPrice
+      summary: Update a single ticket price rule (Admin – UC15)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: priceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTicketPriceRequest"
+      responses:
+        "200":
+          description: Ticket price rule updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TicketPriceRule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
 
   /bookings:
     post:
@@ -2431,6 +2704,59 @@ paths:
                       requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
         "429":
           $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "504":
+          $ref: "#/components/responses/UpstreamTimeout"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /bookings/{bookingId}/cancellation:
+    post:
+      tags: [Bookings & Payments]
+      operationId: cancelCustomerBooking
+      summary: Cancel an authenticated customer's booking according to policy (UC08)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Booking cancelled and refund initiated
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/BookingCancellationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Cancellation disallowed by policy or idempotency payload mismatch (`CANCELLATION_NOT_ALLOWED`, `IDEMPOTENCY_KEY_CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "502":
           $ref: "#/components/responses/UpstreamUnavailable"
         "504":
@@ -4193,6 +4519,98 @@ components:
         priceAmount:
           type: integer
           minimum: 0
+        isActive:
+          type: boolean
+
+    CreateComboRequest:
+      type: object
+      additionalProperties: false
+      required: [name, priceAmount]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type: ["string", "null"]
+          maxLength: 500
+        priceAmount:
+          type: integer
+          minimum: 0
+        isActive:
+          type: boolean
+          default: true
+
+    UpdateComboRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 150
+        description:
+          type: ["string", "null"]
+          maxLength: 500
+        priceAmount:
+          type: integer
+          minimum: 0
+        isActive:
+          type: boolean
+
+    TicketPriceRule:
+      type: object
+      required: [id, format, seatType, priceAmount, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        format:
+          $ref: "#/components/schemas/MovieFormat"
+        seatType:
+          $ref: "#/components/schemas/SeatType"
+        priceAmount:
+          type: integer
+          minimum: 0
+        isActive:
+          type: boolean
+
+    UpsertTicketPricesRequest:
+      type: object
+      additionalProperties: false
+      required: [prices]
+      properties:
+        prices:
+          type: array
+          minItems: 1
+          maxItems: 9
+          items:
+            type: object
+            additionalProperties: false
+            required: [format, seatType, priceAmount]
+            properties:
+              format:
+                $ref: "#/components/schemas/MovieFormat"
+              seatType:
+                $ref: "#/components/schemas/SeatType"
+              priceAmount:
+                type: integer
+                minimum: 0
+              isActive:
+                type: boolean
+                default: true
+
+    UpdateTicketPriceRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        priceAmount:
+          type: integer
+          minimum: 0
+        isActive:
+          type: boolean
 
     # ---------- Bookings & Payments ----------
     BookingContact:

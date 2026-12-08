@@ -67,6 +67,11 @@ services:
       FORGOT_PASSWORD_RATE_LIMIT_WINDOW_MS: ${FORGOT_PASSWORD_RATE_LIMIT_WINDOW_MS:-900000}
       FORGOT_PASSWORD_RATE_LIMIT_MAX: ${FORGOT_PASSWORD_RATE_LIMIT_MAX:-5}
       HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-420}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment:3002}
+      PAYMENT_API_KEY: ${PAYMENT_API_KEY:-local-development-payment-api-key-change-me}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-development-webhook-secret-change-me-32}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification:3003}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-notification-api-key-change-me}
     ports:
       - "${API_PORT:-3001}:3001"
     depends_on:
