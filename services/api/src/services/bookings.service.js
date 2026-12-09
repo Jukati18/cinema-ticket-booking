@@ -452,16 +452,15 @@ export class BookingsService {
     return { status: 202, body: responseBody };
   }
 
-  async handlePaymentWebhook({ timestamp, signature, rawBody, payload }) {
-    verifyWebhookSignature({
-      secret: this.webhookSecret,
-      timestamp,
-      signature,
-      rawBody,
-    });
+  verifyWebhook({ timestamp, signature, rawBody }) {
+    verifyWebhookSignature({ secret: this.webhookSecret, timestamp, signature, rawBody });
+  }
 
+  async handlePaymentWebhook({ payload }) {
     const result = await this.bookingsRepository.transaction(async (trx) => {
       const now = new Date();
+      // Lock the booking before the duplicate check so concurrent deliveries of the same eventId are serialized.
+      const locked = await this.bookingsRepository.findBookingAndHoldForWebhook(payload.bookingId, trx);
       const existingEvent = await this.bookingsRepository.findPaymentEventById(payload.eventId, trx);
       if (existingEvent) {
         return {
@@ -474,8 +473,6 @@ export class BookingsService {
           },
         };
       }
-
-      const locked = await this.bookingsRepository.findBookingAndHoldForWebhook(payload.bookingId, trx);
       if (!locked) {
         throw new ApiError(404, 'NOT_FOUND', 'Booking not found for webhook');
       }

@@ -29,6 +29,7 @@ The system consists of one React SPA and three Express services that communicate
 │   ├── payment/              # Payment service (same src/ layout)
 │   └── notification/         # Notification service (adds src/templates/)
 ├── e2e/                      # Playwright
+├── scripts/                  # generate-service-keys.mjs, smoke-test.mjs
 ├── docs/                     # api/ architecture/ database/ report/
 ├── docker/postgres/init/     # Database init scripts (run when the volume is empty)
 ├── .github/                  # workflows/ci.yml, pull_request_template.md
@@ -49,8 +50,11 @@ Controllers only handle HTTP, business logic lives in `services/`, database quer
 
 ```bash
 cp .env.example .env       # edit values if needed, do NOT commit .env
+npm run keys:generate      # paste the two printed lines into .env (service token keys)
 docker compose up --build
 ```
+
+Without the service token keys the API falls back to `X-Api-Key` when calling the Payment service. Use this only for local development.
 
 Verify:
 
@@ -61,6 +65,8 @@ Verify:
 | http://localhost:3002/health | `{"status":"ok","service":"payment",...}` |
 | http://localhost:3003/health | `{"status":"ok","service":"notification",...}` |
 | http://localhost:8025 | Mailpit UI |
+
+After all containers are healthy, run `npm run smoke` to check the full booking → payment → webhook flow.
 
 Stop and delete data: `docker compose down -v` (required after editing scripts in `docker/postgres/init/`).
 
@@ -83,6 +89,8 @@ Services read environment variables from the root `.env` (`--env-file-if-exists`
 | `npm run lint` | Lint all 4 packages |
 | `npm test` | Run tests for all 4 packages |
 | `npm run up` / `npm run down` | `docker compose up --build` / `down` |
+| `npm run keys:generate` | Print a new Ed25519 key pair for the API → Payment service token |
+| `npm run smoke` | Smoke test of the running stack (health, hold, booking, payment, signed webhook) |
 
 Each package has its own `package.json` and `package-lock.json`; run `npm run lint` and `npm test` inside the package directory.
 
@@ -91,6 +99,7 @@ Each package has its own `package.json` and `package-lock.json`; run `npm run li
 - Only `.env.example` is committed; all secrets (DB password, JWT key, API keys, SMTP) go in `.env`.
 - To add a variable: update the zod schema in the service's `src/config/env.js` **and** `.env.example`.
 - `VITE_*` variables are embedded in the client bundle, so they must never contain secrets.
+- `SERVICE_TOKEN_PRIVATE_KEY` goes to the `api` service only. `SERVICE_TOKEN_PUBLIC_KEY` goes to the `payment` service only. Use a different pair for every environment.
 
 ## CI
 

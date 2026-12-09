@@ -32,9 +32,9 @@
 | `X-Request-Id` | BE → FE | Request identifier, propagated across services. |
 | `Retry-After` | BE → FE | Sent with `429`, in seconds. |
 | `Cache-Control: no-store` | BE → FE | Sent on `GET /bookings/{id}`, `POST /bookings/lookup`, and `POST /bookings/cancellation` to prevent caching personal or booking data. |
-| `X-Api-Key` | Core → Payment | Server-to-server API key for internal endpoints (verified with timing-safe equality). |
-| `Authorization: Bearer <service token>` | Core → Payment | Alternative to `X-Api-Key`: Ed25519 JWT with `iss`, `aud=payment-service`, `scope=payments:write`, lifetime ≤ 60 seconds. |
-| `X-Webhook-Timestamp` / `X-Webhook-Signature` | Payment → Core | Unix epoch seconds (max 5-minute skew) and hex `HMAC-SHA256(WEBHOOK_SECRET, "<timestamp>.<rawBody>")` on `POST /internal/webhooks/payments`. |
+| `Authorization: Bearer <service token>` | Core → Payment | **Preferred** server-to-server credential: an Ed25519 (`EdDSA`) JWT with `iss`, `aud=payment-service`, `sub=core-api`, `jti`, `scope=payments:write` and a lifetime of at most 60 seconds. Core signs it with a private key; the Payment Service only holds the public key. |
+| `X-Api-Key` | Core → Payment | Fallback for local development when no service token key is configured (verified with timing-safe equality). |
+| `X-Webhook-Timestamp` / `X-Webhook-Signature` | Payment → Core | Unix epoch seconds (max 5-minute skew) and hex `HMAC-SHA256(WEBHOOK_SECRET, "<timestamp>.<rawBody>")` on `POST /internal/webhooks/payments`. Core verifies both **before** validating the JSON body, so a forged request always gets `401`, never `400`. |
 
 ### Refresh token
 
@@ -112,7 +112,7 @@ The server **never** returns stack traces, SQL statements or database error mess
 | 403 | `ACCOUNT_INACTIVE` | The account is locked or disabled. |
 | 403 | `INVALID_ORIGIN` | A browser refresh request came from an origin outside the allow-list. |
 | 404 | `NOT_FOUND` | Resource does not exist, **or belongs to someone else** (IDOR protection; the two cases are indistinguishable). |
-| 401 | `INVALID_API_KEY` | Missing or wrong `X-Api-Key` on an internal service endpoint. |
+| 401 | `INVALID_API_KEY` | Missing or wrong `X-Api-Key`, or an invalid service token (bad signature, `iss`, `aud` or expiry), on an internal service endpoint. A valid token without the required scope returns `403 FORBIDDEN`. |
 | 401 | `WEBHOOK_SIGNATURE_INVALID` | HMAC-SHA256 verification failed on `POST /internal/webhooks/payments`. |
 | 401 | `WEBHOOK_TIMESTAMP_EXPIRED` | `X-Webhook-Timestamp` deviates by more than 5 minutes. |
 | 403 | `FORBIDDEN` | Logged in but not allowed (customer calling an admin API, manager of cinema A editing cinema B). |
@@ -225,9 +225,15 @@ The full OpenAPI 3.1 contract lives in [docs/api/openapi-guest-booking-v1.yaml](
 
 | Direction | Method + path | Security |
 |---|---|---|
-| Core → Payment | `POST /internal/payments` | `X-Api-Key` + `Idempotency-Key` |
-| Core → Payment | `POST /internal/refunds` | `X-Api-Key` + `Idempotency-Key` |
+| Core → Payment | `POST /internal/payments` | Ed25519 service token (`payments:write`) or `X-Api-Key` (local dev) + `Idempotency-Key` |
+| Core → Payment | `POST /internal/refunds` | Ed25519 service token (`payments:write`) or `X-Api-Key` (local dev) + `Idempotency-Key` |
 | Payment → Core | `POST /internal/webhooks/payments` | `X-Webhook-Timestamp` (≤ 5 min) + `X-Webhook-Signature` (HMAC-SHA256) |
+
+**Webhook processing order in Core:**
+1. Verify `X-Webhook-Signature` against the raw request bytes (timing-safe), then check `X-Webhook-Timestamp` (max 5-minute skew). Failure returns `401`.
+2. Validate the JSON body. Failure returns `400 VALIDATION_ERROR`.
+3. In one transaction: lock the booking and hold (`FOR UPDATE`), then check `payment_events.event_id`. A known `eventId` returns `200 { duplicate: true }`. Locking first serializes concurrent retries of the same event.
+4. Apply the booking state transition and commit.
 
 **Rate limits (env-configurable):**
 - Seat holds (`POST /showtimes/{id}/holds`, `PUT /holds/{id}`): **10 req / 1 min** per (IP + owner).

@@ -57,6 +57,11 @@ export function createApp(options = {}) {
     createPaymentClient({
       baseUrl: env.PAYMENT_SERVICE_URL,
       apiKey: env.PAYMENT_API_KEY,
+      serviceToken: {
+        privateKeyPem: env.SERVICE_TOKEN_PRIVATE_KEY,
+        issuer: env.SERVICE_TOKEN_ISSUER,
+        audience: env.SERVICE_TOKEN_AUDIENCE,
+      },
     });
   const notificationClient =
     options.notificationClient ??

@@ -75,16 +75,15 @@ export function createBookingsController(bookingsService, authService) {
 
     handlePaymentWebhook: async (req, res, next) => {
       try {
-        const timestamp = req.get('x-webhook-timestamp');
-        const signature = req.get('x-webhook-signature');
-        const rawBody = req.rawBody ?? JSON.stringify(req.body ?? {});
-        const payload = parseBody(paymentWebhookSchema, req.body);
-        const ack = await bookingsService.handlePaymentWebhook({
-          timestamp,
-          signature,
-          rawBody,
-          payload,
+        // Authenticate the sender first so unauthenticated callers never reach body validation.
+        // Use the exact bytes that were signed; never re-serialize req.body.
+        bookingsService.verifyWebhook({
+          timestamp: req.get('x-webhook-timestamp'),
+          signature: req.get('x-webhook-signature'),
+          rawBody: req.rawBody ?? '',
         });
+        const payload = parseBody(paymentWebhookSchema, req.body);
+        const ack = await bookingsService.handlePaymentWebhook({ payload });
         res.json(ack);
       } catch (error) {
         next(error);

@@ -114,6 +114,7 @@ Mọi thay đổi trong cùng một hàng thuộc Core DB phải thực thi tron
    - Mọi truy vấn đọc sơ đồ ghế (`GET /showtimes/{id}/seats`) và tạo hold (`POST /holds`) đều coi `status = 'held'` nhưng `seat_holds.expires_at < now()` là **`available`** ngay lập tức, không phải chờ background job (chạy định kỳ 10s, dung sai tối đa 60s).
 4. **Chống phát lại Webhook & Trùng lặp Idempotency:**
    - `payment_events.event_id` là Primary Key: webhook trùng `event_id` trả `200 OK { duplicate: true }` và không thực thi lại side effect.
+   - Quy tắc thứ tự: handler webhook phải khóa các bản ghi `bookings`/`seat_holds` (`FOR UPDATE`) **trước khi** đọc `payment_events`. Việc này tuần tự hóa các lần gửi đồng thời của cùng một `event_id`, nên lần gửi thứ hai sẽ đọc được bản ghi đã commit và trả về `duplicate: true` thay vì bị lỗi vi phạm khóa chính.
    - `Idempotency-Key` (TTL 24 giờ, phạm vi `(owner, endpoint, key)`): gửi lại cùng payload trả đúng kết quả cũ; đổi payload trả `422 IDEMPOTENCY_KEY_CONFLICT`.
 5. **Kế toán doanh thu khi hoàn tiền muộn (theo ERD `Webhook muon`):**
    - Đơn `expired` có `refund_status = succeeded` (do thanh toán muộn) chưa từng được tính vào doanh thu đơn `confirmed`, nên báo cáo doanh thu phải **loại khoản hoàn `reason = payment_expired`** khỏi phép trừ doanh thu của các đơn đã xác nhận.
