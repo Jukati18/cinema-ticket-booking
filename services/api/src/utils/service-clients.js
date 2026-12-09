@@ -60,6 +60,20 @@ export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, t
   const root = String(baseUrl).replace(/\/$/, '');
 
   return {
+    async sendEmailVerification(body) {
+      try {
+        const response = await fetchImpl(`${root}/api/v1/internal/notifications/email-verification`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (response.ok) return;
+        logger?.warn({ status: response.status }, 'Verification email delivery failed');
+      } catch {
+        logger?.warn('Verification email delivery failed');
+      }
+    },
     async sendBookingConfirmation(body) {
       try {
         const response = await fetchImpl(`${root}/api/v1/internal/notifications/booking-confirmation`, {

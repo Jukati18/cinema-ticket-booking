@@ -1,9 +1,11 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { contactSchema } from '../features/booking/schema';
+import { accountApi } from '../lib/account-api';
+import { useAccount } from '../features/auth/use-account';
 import { useBooking } from '../features/booking/context';
 import { cinemaApi, isMock } from '../lib/cinema-api';
 import { Steps, Summary, Timer, QueryState } from '../components/BookingParts';
@@ -17,6 +19,18 @@ export function Component() {
   const [paymentMethod, setPaymentMethod] = useState(isMock?'momo':'card');
   const submitting = useRef(false); const createdBooking = useRef(null);
   const form = useForm({ resolver: zodResolver(contactSchema), defaultValues: state.contact || { fullName: '', email: '', phone: '' } });
+  const account = useAccount({ restore: !isMock });
+  const user = account?.user;
+  const profile = useQuery({ queryKey: ['profile', user?.id], queryFn: ({ signal }) => accountApi.getProfile(signal), enabled: Boolean(user) && !isMock, retry: false });
+  const { getValues, setValue } = form;
+  const details = profile.data;
+  useEffect(() => {
+    if (isMock || !user) return;
+    const fields = { fullName: user.fullName, email: user.email, phone: details?.phone };
+    for (const [field, value] of Object.entries(fields)) {
+      if (value && !getValues(field)) setValue(field, value);
+    }
+  }, [user, details, getValues, setValue]);
   const show = useQuery({ queryKey: ['showtime', showtimeId], queryFn: () => cinemaApi.getShowtime(showtimeId) });
   const hold = useQuery({ queryKey: ['hold', holdId], queryFn: () => cinemaApi.getHold(holdId), retry: false });
   const onExpire = useCallback(() => { setExpired(true); dispatch({ type: 'HOLD_EXPIRED' }); }, [dispatch]);

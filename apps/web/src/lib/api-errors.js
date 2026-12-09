@@ -1,4 +1,8 @@
 const messages = {
+ INVALID_CREDENTIALS:'Email hoặc mật khẩu chưa đúng.', EMAIL_NOT_VERIFIED:'Email chưa được xác thực.',
+ HOLD_ALREADY_USED:'Lượt giữ này đã được dùng để đặt vé.', PAYMENT_IN_PROGRESS:'Giao dịch đang được xử lý. Bạn có thể kiểm tra trạng thái đặt vé.',
+ COMBO_NOT_AVAILABLE:'Combo này hiện không còn bán.', COMBO_QUANTITY_EXCEEDED:'Số lượng combo vượt quá giới hạn.',
+ PRICE_CHANGED:'Giá đã thay đổi. Vui lòng kiểm tra lại đơn đặt vé.',
  VALIDATION_ERROR:'Thông tin chưa hợp lệ. Vui lòng kiểm tra các trường đã nhập.', INVALID_QUERY:'Điều kiện tìm kiếm chưa hợp lệ.',
  UNAUTHENTICATED:'Phiên đặt vé không còn hợp lệ. Vui lòng chọn lại ghế.', TOKEN_EXPIRED:'Phiên đăng nhập đã hết hạn.', TOKEN_INVALID:'Phiên đăng nhập không hợp lệ.', REFRESH_TOKEN_REUSED:'Phiên đăng nhập đã kết thúc.',
  FORBIDDEN:'Bạn không có quyền thực hiện thao tác này.', NOT_FOUND:'Không tìm thấy thông tin phù hợp hoặc bạn không có quyền xem.', BOOKING_NOT_FOUND:'Không tìm thấy vé khớp mã đặt chỗ và email.', EMAIL_ALREADY_EXISTS:'Email này đã được sử dụng.', PAYLOAD_TOO_LARGE:'Dữ liệu gửi lên quá lớn.', RATE_LIMITED:'Bạn thao tác quá nhanh. Vui lòng chờ rồi thử lại.', INTERNAL_ERROR:'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.', UPSTREAM_UNAVAILABLE:'Dịch vụ thanh toán đang tạm gián đoạn.', UPSTREAM_TIMEOUT:'Dịch vụ chưa trả lời kịp. Vui lòng kiểm tra trạng thái trước khi thử lại.',

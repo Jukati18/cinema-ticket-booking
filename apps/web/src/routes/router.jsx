@@ -12,7 +12,7 @@ export const router = createBrowserRouter([{ element: <Layout />, HydrateFallbac
   { path: 'bookings/:bookingId/result', lazy: () => import('../pages/ResultPage') },
   { path: 'bookings/:bookingId/payment', lazy: () => import('../pages/PaymentPage') },
   { path: 'lookup', lazy: () => import('../pages/LookupPage') },
-  ...['login', 'register', 'profile'].map((path) => ({ path, lazy: () => import('../pages/AccountPage') })),
+  ...['login', 'register', 'verify-email', 'profile', 'booking-history'].map((path) => ({ path, lazy: () => import('../pages/AccountPage') })),
   { path: '*', element: <section><h1>Không tìm thấy trang</h1><Link to="/movies">Về danh sách phim</Link></section> },
 ] }, {
   path: 'admin',

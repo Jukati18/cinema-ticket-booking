@@ -40,6 +40,19 @@ export class NotificationService {
       throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'SMTP service is temporarily unavailable');
     }
   }
+
+  async sendEmailVerification({ email, url }) {
+    try {
+      await this.transporter.sendMail({
+        from: this.from,
+        to: email,
+        subject: 'Xác thực email CineVibe',
+        text: `Mở liên kết sau để xác thực email cho tài khoản CineVibe. Liên kết có hiệu lực 30 phút.\n\n${url}`,
+      });
+    } catch {
+      throw new ApiError(502, 'UPSTREAM_UNAVAILABLE', 'SMTP service is temporarily unavailable');
+    }
+  }
 }
 
 export function createNotificationService({ logger }) {
