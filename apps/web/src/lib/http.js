@@ -9,8 +9,8 @@ export function responseError(body,response) {
  const fields=Object.fromEntries(details.filter(d=>/^contact\.(fullName|email|phone)$/.test(d.field)).map(d=>[d.field.slice(8),fieldErrorText(d)]));
  return new ApiError(error.code||'HTTP_ERROR',error.message,fields,{status:response.status,details,requestId:error.requestId||response.headers.get('X-Request-Id'),retryAfter:response.headers.get('Retry-After')});
 }
-export function createRequester(transport=(...args)=>fetch(...args),baseUrl=import.meta.env.VITE_API_URL||'http://localhost:3001') {
- const base=baseUrl.replace(/\/$/,'').replace(/\/api\/v1$/,'')+'/api/v1';
+export function createRequester(transport=(...args)=>fetch(...args),baseUrl=import.meta.env.VITE_API_URL||'http://localhost:3001',prefix='/api/v1') {
+ const base=baseUrl.replace(/\/$/,'').replace(/\/api\/v1$/,'')+prefix;
  return async function request(path,{signal,...options}={}) {
   const controller=new AbortController(); const timeout=setTimeout(()=>controller.abort(),12000);
   try {

@@ -154,10 +154,12 @@ Rule for choosing the HTTP status: **409** when the current state of a resource 
 | Method + path | Success | Notes |
 |---|---|---|
 | `POST /auth/register` | `202`, `data.status = VERIFICATION_PENDING` | Accepts only `fullName`, `email`, `password`; role cannot be assigned by the client. |
+| `POST /auth/verify-email` | `204` | Accepts `{ token }` from the verification email. The link expires after 30 minutes. Invalid, expired, or already-used links return `400 INVALID_VERIFICATION_TOKEN`. |
 | `POST /auth/login` | `200`, access token + public user | Requires an active, email-verified account; sets `cinema_refresh`. |
 | `POST /auth/refresh` | `200`, rotated access token + public user | Reads and atomically rotates `cinema_refresh`; reuse revokes the whole family. |
+| `POST /auth/logout` | `204` | Revokes the refresh session, clears `cinema_refresh`, and succeeds when there is no cookie. The browser sends credentials. |
 
-Access JWTs use HS256, contain `iss`, `aud`, `sub`, `iat` and `exp`, and expire after 15 minutes. SCRUM-21 does not expose logout, `/auth/me`, email verification or password reset endpoints.
+Access JWTs use HS256, contain `iss`, `aud`, `sub`, `iat` and `exp`, and expire after 15 minutes. The frontend discards its access token on logout. SCRUM-21 did not include `/auth/me`, email verification or password reset endpoints.
 
 ---
 

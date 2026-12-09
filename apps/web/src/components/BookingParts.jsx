@@ -17,6 +17,9 @@ export function Summary({ show, seats = [], combos = [], total = 0, discount = 0
 }
 export function QueryState({ query, children }) {
   if (query.isPending) return <p role="status">Đang tải dữ liệu…</p>;
-  if (query.isError) return <div role="alert"><p>{errorText(query.error)}</p><button className="underline" onClick={() => query.refetch()}>Thử lại</button></div>;
+  if (query.isError) return <div role="alert">
+    {query.error?.code !== 'RATE_LIMITED' && query.error?.status !== 429 && <p>{errorText(query.error)}</p>}
+    <button type="button" className="underline" onClick={() => query.refetch()}>Thử lại</button>
+  </div>;
   return children;
 }

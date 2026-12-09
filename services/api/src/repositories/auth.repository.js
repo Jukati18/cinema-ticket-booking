@@ -11,6 +11,14 @@ export class AuthRepository {
     return this.db('users').where({ id }).first();
   }
 
+  async markEmailVerified({ id, email }, now) {
+    const updated = await this.db('users')
+      .where({ id, email, status: 'active' })
+      .whereNull('email_verified_at')
+      .update({ email_verified_at: now, updated_at: now });
+    return updated === 1;
+  }
+
   async createUser(user) {
     const [created] = await this.db('users').insert(user).returning('*');
     return created;
@@ -19,6 +27,15 @@ export class AuthRepository {
   async createRefreshToken(token) {
     const [created] = await this.db('refresh_tokens').insert(token).returning('*');
     return created;
+  }
+
+  async revokeRefreshSession(tokenHash, now) {
+    await this.db.transaction(async (trx) => {
+      const token = await trx('refresh_tokens').where({ token_hash: tokenHash }).forUpdate().first();
+      if (!token) return;
+      await trx('refresh_tokens').where({ family_id: token.family_id }).whereNull('revoked_at')
+        .update({ revoked_at: now, revoked_reason: 'logout' });
+    });
   }
 
   async updateProfile(userId, changes) {

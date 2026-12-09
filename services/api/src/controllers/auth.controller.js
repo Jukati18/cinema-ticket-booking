@@ -1,6 +1,9 @@
 import { loginSchema, registerSchema } from '@cinema/shared/auth';
 import { env } from '../config/env.js';
 import { ApiError } from '../utils/api-error.js';
+import { z } from 'zod';
+
+const verificationSchema = z.object({ token: z.string().min(1).max(4096) });
 
 const refreshCookieOptions = {
   httpOnly: true,
@@ -23,6 +26,14 @@ function parseBody(schema, body) {
 
 export function createAuthController(authService) {
   return {
+    verifyEmail: async (req, res, next) => {
+      try {
+        await authService.verifyEmail(parseBody(verificationSchema, req.body).token);
+        res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
     register: async (req, res, next) => {
       try {
         const user = await authService.register(parseBody(registerSchema, req.body));
@@ -39,6 +50,17 @@ export function createAuthController(authService) {
         res.json({
           data: { accessToken: result.accessToken, expiresIn: result.expiresIn, user: result.user },
         });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    logout: async (req, res, next) => {
+      try {
+        await authService.logout(req.cookies.cinema_refresh);
+        const { httpOnly, sameSite, secure, path } = refreshCookieOptions;
+        res.clearCookie('cinema_refresh', { httpOnly, sameSite, secure, path });
+        res.status(204).end();
       } catch (error) {
         next(error);
       }

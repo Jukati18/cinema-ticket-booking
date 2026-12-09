@@ -43,7 +43,6 @@ export function createApp(options = {}) {
   const app = express();
   const database = options.db ?? db;
   const appLogger = options.logger ?? logger;
-  const authService = options.authService ?? new AuthService(new AuthRepository(database));
   const catalogService = options.catalogService ?? new CatalogService(new CatalogRepository(database));
   const checkInService = options.checkInService ??
     new CheckInService(new CheckInRepository(database), options.checkInNow);
@@ -78,6 +77,7 @@ export function createApp(options = {}) {
       webhookSecret: options.webhookSecret ?? env.WEBHOOK_SECRET,
       logger: appLogger,
     });
+  const authService = options.authService ?? new AuthService(new AuthRepository(database), { notificationClient });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);

@@ -1,5 +1,11 @@
 import { bookingConfirmationSchema } from '../schemas/notification.schema.js';
 import { ApiError } from '../utils/api-error.js';
+import { z } from 'zod';
+
+const verificationSchema = z.object({
+  email: z.string().email().max(254),
+  url: z.string().max(4096).url().refine(url => /^https?:\/\//i.test(url)),
+});
 
 function parseBody(body) {
   const result = bookingConfirmationSchema.safeParse(body);
@@ -14,6 +20,16 @@ function parseBody(body) {
 
 export function createNotificationController(notificationService) {
   return {
+    sendEmailVerification: async (req, res, next) => {
+      try {
+        const result = verificationSchema.safeParse(req.body);
+        if (!result.success) throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid verification email');
+        await notificationService.sendEmailVerification(result.data);
+        res.status(204).end();
+      } catch (error) {
+        next(error);
+      }
+    },
     sendBookingConfirmation: async (req, res, next) => {
       try {
         const payload = parseBody(req.body);

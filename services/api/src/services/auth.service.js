@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { ApiError } from '../utils/api-error.js';
 
 const secret = new TextEncoder().encode(env.JWT_ACCESS_SECRET);
+const verificationAudience = `${env.JWT_AUDIENCE}:email-verification`;
 
 export function hashRefreshToken(token) {
   return createHash('sha256').update(token).digest('hex');
@@ -59,6 +60,34 @@ export class AuthService {
   constructor(repository, options = {}) {
     this.repository = repository;
     this.now = options.now ?? (() => new Date());
+    this.notificationClient = options.notificationClient;
+  }
+
+  async sendVerification(user) {
+    const token = await new SignJWT({ email: user.email })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer(env.JWT_ISSUER)
+      .setAudience(verificationAudience)
+      .setSubject(user.id)
+      .setExpirationTime('30m')
+      .sign(secret);
+    const url = new URL('/verify-email', env.AUTH_ALLOWED_ORIGINS[0]);
+    url.hash = new URLSearchParams({ token }).toString();
+    await this.notificationClient.sendEmailVerification({ email: user.email, url: url.href });
+  }
+
+  async verifyEmail(token) {
+    let payload;
+    try {
+      ({ payload } = await jwtVerify(token, secret, {
+        algorithms: ['HS256'], issuer: env.JWT_ISSUER, audience: verificationAudience,
+      }));
+    } catch {
+      throw new ApiError(400, 'INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or expired');
+    }
+    if (!await this.repository.markEmailVerified({ id: payload.sub, email: payload.email }, this.now())) {
+      throw new ApiError(400, 'INVALID_VERIFICATION_TOKEN', 'Verification link is invalid or expired');
+    }
   }
 
   async register(input) {
@@ -71,6 +100,7 @@ export class AuthService {
         role: 'customer',
         status: 'active',
       });
+      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user);
       return toPublicUser(user);
     } catch (error) {
       if (error.code === '23505') {
@@ -126,7 +156,10 @@ export class AuthService {
     const passwordMatches = user ? await bcrypt.compare(input.password, user.password_hash) : false;
     if (!user || !passwordMatches) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
     if (user.status !== 'active') throw new ApiError(403, 'ACCOUNT_INACTIVE', 'Account is not active');
-    if (!user.email_verified_at) throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Email address has not been verified');
+    if (!user.email_verified_at) {
+      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user);
+      throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Email address has not been verified');
+    }
 
     const refreshToken = randomBytes(48).toString('base64url');
     const now = this.now();
@@ -143,6 +176,10 @@ export class AuthService {
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
       user: toPublicUser(user),
     };
+  }
+
+  async logout(token) {
+    if (token) await this.repository.revokeRefreshSession(hashRefreshToken(token), this.now());
   }
 
   async refresh(currentToken) {
