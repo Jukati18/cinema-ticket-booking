@@ -7,6 +7,8 @@
     "lint": "npm run lint --prefix services/api && npm run lint --prefix services/payment && npm run lint --prefix services/notification && npm run lint --prefix apps/web",
     "test": "npm test --prefix services/api && npm test --prefix services/payment && npm test --prefix services/notification && npm test --prefix apps/web",
     "up": "docker compose up --build",
-    "down": "docker compose down"
+    "down": "docker compose down",
+    "keys:generate": "node scripts/generate-service-keys.mjs",
+    "smoke": "node scripts/smoke-test.mjs"
   }
 }

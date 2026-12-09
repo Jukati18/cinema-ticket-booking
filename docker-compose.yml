@@ -70,6 +70,9 @@ services:
       PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment:3002}
       PAYMENT_API_KEY: ${PAYMENT_API_KEY:-local-development-payment-api-key-change-me}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-development-webhook-secret-change-me-32}
+      SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:-}
+      SERVICE_TOKEN_ISSUER: ${SERVICE_TOKEN_ISSUER:-cinema-core}
+      SERVICE_TOKEN_AUDIENCE: ${SERVICE_TOKEN_AUDIENCE:-payment-service}
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification:3003}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-local-notification-api-key-change-me}
     ports:
@@ -79,6 +82,10 @@ services:
         condition: service_healthy
       api-migrate:
         condition: service_completed_successfully
+      payment:
+        condition: service_healthy
+      notification:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
       interval: 5s
@@ -88,7 +95,7 @@ services:
   payment:
     build: ./services/payment
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: development
       PORT: 3002
       SERVICE_NAME: payment
       DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/cinema_payment
