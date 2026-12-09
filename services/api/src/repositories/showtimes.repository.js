@@ -43,6 +43,10 @@ export class ShowtimesRepository {
         'st.status': status,
       });
 
+    if (status === 'on_sale') {
+      baseQuery.andWhere('st.starts_at', '>', this.db.fn.now());
+    }
+
     if (movieId) {
       baseQuery.andWhere('st.movie_id', movieId);
     }
