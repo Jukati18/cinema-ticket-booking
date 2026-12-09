@@ -1,14 +1,19 @@
 import { ApiError } from '../utils/api-error.js';
+import { createServiceTokenSigner } from './service-token.js';
 
 export function createPaymentClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
 
+  const signToken = serviceToken?.privateKeyPem ? createServiceTokenSigner(serviceToken) : null;
+
   async function postJson(path, body, { idempotencyKey, demoScenario } = {}) {
     const headers = {
       'Content-Type': 'application/json',
-      'X-Api-Key': apiKey,
       'Idempotency-Key': idempotencyKey,
     };
+    if (signToken) headers.Authorization = `Bearer ${await signToken('payments:write')}`;
+    else headers['X-Api-Key'] = apiKey;
+    
     if (demoScenario) {
       headers['X-Demo-Scenario'] = demoScenario;
     }

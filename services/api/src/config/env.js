@@ -25,6 +25,9 @@ const schema = z.object({
   WEBHOOK_SECRET: z.string().min(16).default('local-development-webhook-secret-change-me-32'),
   NOTIFICATION_SERVICE_URL: z.string().url().default('http://localhost:3003'),
   INTERNAL_API_KEY: z.string().min(16).default('local-notification-api-key-change-me'),
+  SERVICE_TOKEN_PRIVATE_KEY: z.string().optional().transform((value) => (value ? value.replace(/\\n/g, '\n') : undefined)),
+  SERVICE_TOKEN_ISSUER: z.string().min(1).default('cinema-core'),
+  SERVICE_TOKEN_AUDIENCE: z.string().min(1).default('payment-service'),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
     context.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'COOKIE_SECURE must be true in production' });
