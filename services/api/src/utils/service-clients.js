@@ -1,7 +1,7 @@
 import { ApiError } from '../utils/api-error.js';
 import { createServiceTokenSigner } from './service-token.js';
 
-export function createPaymentClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
 
   const signToken = serviceToken?.privateKeyPem ? createServiceTokenSigner(serviceToken) : null;
@@ -13,7 +13,7 @@ export function createPaymentClient({ baseUrl, apiKey, fetchImpl = fetch, timeou
     };
     if (signToken) headers.Authorization = `Bearer ${await signToken('payments:write')}`;
     else headers['X-Api-Key'] = apiKey;
-    
+
     if (demoScenario) {
       headers['X-Demo-Scenario'] = demoScenario;
     }
