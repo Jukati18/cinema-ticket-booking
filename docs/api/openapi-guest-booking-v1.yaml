@@ -2856,7 +2856,7 @@ paths:
       summary: Create a simulated payment transaction in Payment Service (Core → Payment)
       description: |
         Called server-to-server by Core API when handling `POST /bookings/{bookingId}/payments`.
-        - Authenticated via timing-safe `X-Api-Key` (or service JWT).
+        - Authenticated with an Ed25519 service token (`Authorization: Bearer`, scope `payments:write`). `X-Api-Key` is accepted only as a local-development fallback.
         - Idempotent on `Idempotency-Key` (stored in `payments.idempotency_key`).
         - Payment Service processes asynchronously and posts the outcome to Core's `POST /internal/webhooks/payments` (`payment.succeeded`, `payment.failed`, or `payment.expired`).
       security:
@@ -3054,6 +3054,7 @@ paths:
       description: |
         Called server-to-server by Payment Service to report asynchronous payment or refund outcomes.
         - **Security (Brief §3.1):** Core verifies `X-Webhook-Signature = hex(HMAC-SHA256(WEBHOOK_SECRET, "${X-Webhook-Timestamp}.${rawBody}"))` using timing-safe comparison, and rejects requests whose `X-Webhook-Timestamp` deviates by more than **5 minutes** (`401 WEBHOOK_TIMESTAMP_EXPIRED`).
+        - **Order of checks:** the signature and timestamp are verified against the raw body first (`401`). The JSON body is validated only afterwards (`400`). Duplicate `eventId` checks run after the booking row is locked, so concurrent retries are serialized.
         - **Idempotency & Replay Protection:** `eventId` is stored as Primary Key in `payment_events`. Re-delivering an already processed `eventId` returns `200 OK` with `duplicate: true` without re-issuing tickets or re-triggering refunds.
         - **State transitions on Core:**
           - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat, dispatches `booking_confirmation` email.
@@ -3161,7 +3162,14 @@ paths:
                       action: expired_and_refund_triggered
                       processedAt: "2026-11-30T03:07:10.000Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Body failed validation. Returned only for requests whose signature and timestamp were already accepted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Invalid HMAC signature or stale timestamp (`WEBHOOK_SIGNATURE_INVALID`, `WEBHOOK_TIMESTAMP_EXPIRED`)
           headers:
@@ -3209,14 +3217,15 @@ components:
       type: apiKey
       in: header
       name: X-Api-Key
-      description: Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`).
+      description: Local-development fallback. Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`). Prefer `ServiceTokenAuth`.
     ServiceTokenAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Ed25519 (`EdDSA`) service token signed by Core. Required claims: `iss`, `aud` (`payment-service`), `iat`, `exp`
-        (lifetime at most 60 seconds) and `scope` containing `payments:write`. Accepted instead of `X-Api-Key`.
+        Preferred. Ed25519 (`EdDSA`) service token signed by Core with a private key that never leaves Core.
+        Required claims: `iss`, `aud` (`payment-service`), `iat`, `exp` (lifetime at most 60 seconds) and `scope` containing `payments:write`.
+        Core also sets `sub` (`core-api`) and a unique `jti`. The Payment Service verifies it with the public key only.
 
   headers:
     XRequestId:
@@ -3330,7 +3339,7 @@ components:
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     InternalAuthError:
-      description: Missing or invalid internal service API key (`INVALID_API_KEY`)
+      description: Missing or invalid internal service credential (`INVALID_API_KEY`), either an API key or a service token
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -3341,7 +3350,7 @@ components:
           example:
             error:
               code: INVALID_API_KEY
-              message: Invalid or missing X-Api-Key header
+              message: Invalid or missing service credential
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     PaymentForbidden:
