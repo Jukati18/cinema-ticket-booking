@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { importSPKI, jwtVerify } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
-import { createPaymentClient } from '../../src/utils/service-clients.js';
+import { createNotificationClient, createPaymentClient } from '../../src/utils/service-clients.js';
 
 const pair = generateKeyPairSync('ed25519');
 const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -9,6 +9,31 @@ const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' });
 const serviceToken = { privateKeyPem, issuer: 'cinema-core', audience: 'payment-service' };
 const body = { bookingId: 'b1', method: 'mock_card', totalAmount: 1000, expiresAt: '2026-12-05T03:07:00.000Z' };
 const accepted = () => vi.fn(async () => new Response(JSON.stringify({ data: { id: 'p1' } }), { status: 202 }));
+
+describe('booking email Notification client', () => {
+  it('requires SMTP acceptance and uses the internal API key', async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ data: { status: 'accepted', messageId: 'm1' } }), { status: 202 }));
+    const client = createNotificationClient({ baseUrl: 'http://notification.test', apiKey: 'test-key', fetchImpl });
+    await expect(client.sendBookingConfirmation({ bookingCode: 'CB7K3M9P' }))
+      .resolves.toEqual({ status: 'accepted', messageId: 'm1' });
+    expect(fetchImpl.mock.calls[0][1].headers['X-Api-Key']).toBe('test-key');
+  });
+
+  it.each([[400, 'rejected'], [401, 'rejected'], [429, 'retry'], [502, 'retry']])(
+    'classifies HTTP %i as %s', async (httpStatus, status) => {
+      const fetchImpl = async () => new Response(null, { status: httpStatus });
+      const client = createNotificationClient({ baseUrl: 'http://notification.test', fetchImpl });
+      await expect(client.sendBookingConfirmation({})).resolves.toMatchObject({ status });
+    },
+  );
+
+  it('treats a network failure as retryable without exposing the exception', async () => {
+    const fetchImpl = async () => { throw new Error('private request information'); };
+    const client = createNotificationClient({ baseUrl: 'http://notification.test', fetchImpl });
+    await expect(client.sendBookingConfirmation({})).resolves.toEqual({ status: 'retry', code: 'NOTIFICATION_UNREACHABLE' });
+  });
+});
 
 describe('payment client service authentication', () => {
   it('sends a verifiable Ed25519 token and no API key', async () => {

@@ -83,6 +83,7 @@ export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, t
       try {
         const response = await fetchImpl(`${root}/api/v1/internal/notifications/booking-confirmation`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             'X-Api-Key': apiKey,
@@ -90,13 +91,17 @@ export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, t
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
         });
-        if (!response.ok && logger) {
-          logger.warn({ status: response.status, bookingCode: body.bookingCode }, 'Notification service returned non-2xx');
+        if (response.status === 202) {
+          const payload = await response.json().catch(() => null);
+          if (payload?.data?.status === 'accepted' && typeof payload.data.messageId === 'string' && payload.data.messageId) {
+            return { status: 'accepted', messageId: payload.data.messageId };
+          }
+          return { status: 'retry', code: 'INVALID_NOTIFICATION_RESPONSE' };
         }
-      } catch (error) {
-        if (logger) {
-          logger.warn({ err: error, bookingCode: body.bookingCode }, 'Notification delivery failed');
-        }
+        const transient = response.status >= 500 || response.status === 408 || response.status === 429;
+        return { status: transient ? 'retry' : 'rejected', code: `NOTIFICATION_HTTP_${response.status}` };
+      } catch {
+        return { status: 'retry', code: 'NOTIFICATION_UNREACHABLE' };
       }
     },
   };
