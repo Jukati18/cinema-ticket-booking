@@ -126,12 +126,9 @@ describe('Form components', () => {
 
     await user.click(screen.getByRole('button', { name: 'Gửi' }));
 
-    screen.debug();
-
-    // Use findAllByText and check length to be more robust
-    expect(await screen.findAllByText('Tiêu đề không được để trống')).toHaveLength(1);
-    expect(await screen.findAllByText('Vui lòng chọn trạng thái')).toHaveLength(1);
-    expect(await screen.findAllByText('Chọn ít nhất 1 thể loại')).toHaveLength(1);
+    expect(await screen.findByText('Tiêu đề không được để trống')).toBeInTheDocument();
+    expect(await screen.findByText('Vui lòng chọn trạng thái')).toBeInTheDocument();
+    expect(await screen.findByText('Chọn ít nhất 1 thể loại')).toBeInTheDocument();
     expect(handleSubmit).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText('Tiêu đề'), 'Phim Mới');
@@ -140,14 +137,11 @@ describe('Form components', () => {
 
     await user.click(screen.getByRole('button', { name: 'Gửi' }));
 
-    expect(handleSubmit).toHaveBeenCalledWith(
-      {
-        title: 'Phim Mới',
-        status: 'active',
-        genres: ['action'],
-      },
-      expect.anything(),
-    );
+    expect(handleSubmit.mock.calls[0][0]).toEqual({
+      title: 'Phim Mới',
+      status: 'active',
+      genres: ['action'],
+    });
   });
 });
 

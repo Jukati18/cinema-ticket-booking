@@ -1054,3 +1054,65 @@ input,select { font-size:15px; }
   .schedule-selectors { grid-template-columns: 1fr 1fr; }
   .schedule-selector:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
 }
+
+/* SCRUM-35 Admin CRUD & Seat Configurator */
+.admin-form.admin-form-two .field:nth-child(3),
+.admin-form.admin-form-two .field:nth-child(11) { grid-column: auto; }
+.admin-full-span { grid-column: 1 / -1; margin-bottom: 12px; }
+.admin-guard-screen { padding-block: 48px; }
+.admin-sidebar-user {
+  display: grid; gap: 6px; padding: 12px; border-radius: 12px;
+  background: #232630; border: 1px solid #32353d;
+}
+.admin-user-name { margin: 0; font-weight: 700; font-size: 13px; color: #f5f2f6; }
+.admin-user-role { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: #4cd7f6; }
+.admin-secondary-btn {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px;
+  border-radius: 12px; background: #272a32; color: #e1e2ec; font-size: 13px; font-weight: 600;
+}
+.admin-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  padding: 20px; background: rgba(6, 8, 13, 0.78); backdrop-filter: blur(4px);
+}
+.admin-dialog { width: min(480px, 100%); border: 1px solid #3c404b; }
+.admin-dialog-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.admin-dialog-head h2 { margin: 0; font-size: 20px; }
+.admin-poster-empty { width: 36px; height: 52px; border-radius: 6px; background: #272a32; flex-shrink: 0; }
+.admin-genre-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.admin-genre-form .field { flex: 1; min-width: 220px; margin-bottom: 0; }
+.admin-genre-form .actions { margin-top: 0; }
+.admin-genre-list {
+  display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin: 16px 0 0;
+}
+.admin-genre-chip {
+  display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px;
+  border-radius: 10px; background: #232630; border: 1px solid #32353d; font-size: 13px;
+}
+.admin-mini-btn {
+  padding: 3px 8px; border-radius: 6px; background: #32353d; color: #e1e2ec;
+  font-size: 11px; font-weight: 600;
+}
+.admin-mini-btn:hover:not(:disabled) { background: #e11d48; color: #fff; }
+.admin-seat-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0; }
+.admin-seat-header h3, .admin-seat-header p { margin: 0; }
+.admin-seat-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.admin-seat-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.admin-seat-rows { display: grid; gap: 8px; }
+.admin-seat-row { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px; }
+.admin-seat-row-cells { display: grid; gap: 6px; }
+.admin-seat-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-height: 44px; padding: 4px 6px; border-radius: 8px;
+  border: 1px solid #3c404b; background: #232630; color: #e1e2ec; font-size: 11px;
+}
+.admin-seat-cell.vip { border-color: #ffb95f; color: #ffb95f; background: #312516; }
+.admin-seat-cell.couple { border-color: #e11d48; color: #ffb3c1; background: #341825; }
+.admin-seat-cell.is-maintenance {
+  background: #14161d; border-style: dashed; border-color: #5c3f40; color: #8c7576; opacity: 0.72;
+}
+.admin-seat-code { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
+.admin-seat-cell small { font-size: 9px; opacity: 0.9; }
+.admin-seat-row-quick { display: flex; gap: 4px; }
+.admin-showtime-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.admin-showtime-filters .admin-filter { min-width: 145px; }
+.admin-showtime-filters input[type="date"] { margin-top: 8px; min-height: 44px; }
