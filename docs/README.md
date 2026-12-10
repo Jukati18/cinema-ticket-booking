@@ -17,14 +17,13 @@ Project documentation for the Cinema Ticket Booking System. Most documents are w
 
 - [Sprint 3 plan (v2)](planning/Ke_hoach_Sprint_3_Cinema_Ticket_Booking-v2.docx) covers the December 6–12, 2026 sprint, including the Jira ticket order and dependencies.
 
-### SCRUM-39 giai đoạn 2 — chờ SCRUM-38 và SCRUM-36
+### SCRUM-39 giai đoạn 2 — email vé sau thanh toán
 
-- [ ] SCRUM-38 tạo được booking cho guest và customer, lưu `bookings.user_id` cho customer.
-- [ ] SCRUM-36 xác nhận thanh toán trong Core và phát hành vé trước khi gửi email. Thêm link hai PR phụ thuộc ở đây khi có.
-- [ ] Ghi một tác vụ gửi duy nhất theo booking trong transaction xác nhận. Worker gửi sau commit, lưu trạng thái và thử lại lỗi tạm thời sau 30 giây, 2 phút và 10 phút. Lỗi mail giữ nguyên booking đã xác nhận.
-- [ ] Chạy Docker Compose và kiểm tra email QR trong Mailpit, lịch sử của customer, webhook lặp, thanh toán thất bại hoặc trễ hạn, và trường hợp retry hết lượt.
-
-Giai đoạn 1 cung cấp API lịch sử, kiểm thử lịch sử cho SCRUM-40 và hỗ trợ QR ở Notification. Đóng SCRUM-39 sau khi giai đoạn 2 qua kiểm thử tích hợp.
+- [SCRUM-38](https://github.com/Jukati18/cinema-ticket-booking/pull/19) cung cấp API đặt vé và gắn `bookings.user_id` cho customer. [SCRUM-36](https://github.com/Jukati18/cinema-ticket-booking/pull/20) cung cấp luồng xác nhận thanh toán từ webhook. Cả hai đã merge.
+- Core ghi một tác vụ trong `email_deliveries` khi booking chuyển sang `confirmed`. Worker lấy QR từ vé đã lưu và gửi qua Notification sau commit. Trạng thái `accepted` nghĩa là SMTP đã nhận thư.
+- Worker thử lại lỗi tạm thời sau 30 giây, 2 phút và 10 phút. Lỗi dữ liệu/cấu hình chuyển sang `failed`. Lỗi gửi giữ nguyên booking đã xác nhận. Nếu SMTP nhận thư nhưng mất phản hồi, lần thử sau có thể tạo thêm email.
+- Sau khi chạy Docker Compose và cài dependency Notification, dùng `node services/notification/scripts/check-booking-email-flow.js` để xác nhận guest và customer nhận QR đúng vé, và chỉ booking của customer có trong lịch sử.
+- Nếu `.env` cũ đặt `PAYMENT_SERVICE_URL` hoặc `NOTIFICATION_SERVICE_URL` về `localhost`, bỏ các dòng đó khi chạy cả hệ thống bằng Compose để Core dùng địa chỉ nội bộ mặc định.
 
 ## requirements/
 
