@@ -30,6 +30,7 @@ function Field({ form, name, label, trailing, ...props }) {
 
 function CredentialsForm({ isRegister }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const form = useForm({ resolver: zodResolver(isRegister ? registerSchema : loginSchema) });
@@ -40,8 +41,10 @@ function CredentialsForm({ isRegister }) {
         await accountApi.register(values);
         navigate('/verify-email', { state: { email: values.email } });
       } else {
-        await accountApi.login(values);
-        navigate('/profile');
+        const user = await accountApi.login(values);
+        const from = location.state?.from;
+        const target = from || (['admin', 'manager'].includes(user?.role) ? '/admin' : '/profile');
+        navigate(target, { replace: Boolean(from) });
       }
     } catch (reason) {
       setError(errorText(reason));
