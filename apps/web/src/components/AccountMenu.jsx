@@ -72,7 +72,7 @@ export default function AccountMenu({ account, english = false }) {
       <div className="account-menu-panel">
           <p className="account-menu-name">{account.user.fullName}</p>
           <Link to="/profile" onClick={close}><UserRound size={16} aria-hidden="true" /> {english ? "Profile" : "Hồ sơ"}</Link>
-          {['admin', 'manager'].includes(account.user.role) && <Link to="/admin" onClick={close}><ShieldCheck size={16} aria-hidden="true" /> {english ? "Admin" : "Quản trị"}</Link>}
+          {['admin', 'manager', 'staff'].includes(account.user.role) && <Link to="/admin" onClick={close}><ShieldCheck size={16} aria-hidden="true" /> {english ? "Operations" : "Quản trị & Vận hành"}</Link>}
           {account.user.role === 'customer' && <Link to="/booking-history" onClick={close}><Ticket size={16} aria-hidden="true" /> {english ? "Booking history" : "Lịch sử đặt vé"}</Link>}
           <button type="button" onClick={logout} disabled={busy}><LogOut size={16} aria-hidden="true" /> {busy ? (english ? 'Signing out…' : 'Đang đăng xuất…') : (english ? 'Sign out' : 'Đăng xuất')}</button>
           {error && <p role="alert" className="account-menu-error">{error}</p>}

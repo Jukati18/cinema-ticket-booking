@@ -13,6 +13,7 @@ const DEFAULT_ADMIN_AUTH = {
   assignedCinemaId: null,
   isAdmin: true,
   isManager: false,
+  isStaff: false,
   standalone: true,
 };
 
@@ -26,12 +27,35 @@ export function AdminAuthProvider({ value, children }) {
   return <AdminAuthContext.Provider value={value}>{children}</AdminAuthContext.Provider>;
 }
 
+export function RequireAdminRoles({ allowedRoles, children }) {
+  const { role, isStaff } = useAdminAuth();
+  if (allowedRoles.includes(role)) {
+    return children;
+  }
+  return (
+    <section className="panel" role="alert">
+      <div className="admin-dialog-head">
+        <ShieldAlert size={22} className="amber" aria-hidden="true" />
+        <h2>Không có quyền truy cập trang cấu hình</h2>
+      </div>
+      <p className="muted">
+        Tài khoản của bạn không được phép truy cập chức năng cấu hình hệ thống. Vui lòng sử dụng mục Check-in vé hoặc Danh sách khán giả.
+      </p>
+      <div className="actions">
+        <Link className="hero-button" to={isStaff ? '/admin/check-in' : '/admin'}>
+          Về trang vận hành
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export function AdminGuard({ children }) {
   const location = useLocation();
   const client = useQueryClient();
   const account = useAccount({ restore: true });
   const role = account?.user?.role;
-  const isAllowedRole = role === 'admin' || role === 'manager';
+  const isAllowedRole = role === 'admin' || role === 'manager' || role === 'staff';
 
   const profileQuery = useQuery({
     queryKey: ['admin-profile', account?.user?.id],
@@ -61,7 +85,7 @@ export function AdminGuard({ children }) {
           <ShieldAlert size={28} className="amber" aria-hidden="true" />
           <h1>Không có quyền truy cập</h1>
           <p className="muted">
-            Khu vực quản trị chỉ dành cho tài khoản <strong>Admin</strong> hoặc <strong>Quản lý rạp</strong>.
+            Khu vực vận hành & quản trị chỉ dành cho tài khoản <strong>Admin</strong>, <strong>Quản lý rạp</strong> hoặc <strong>Nhân viên rạp</strong>.
           </p>
           <div className="actions">
             <Link className="hero-button" to="/movies">Về trang khách</Link>
@@ -120,6 +144,7 @@ export function AdminGuard({ children }) {
     assignedCinemaId,
     isAdmin: user.role === 'admin',
     isManager: user.role === 'manager',
+    isStaff: user.role === 'staff',
     standalone: false,
   };
 

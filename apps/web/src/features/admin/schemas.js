@@ -113,3 +113,58 @@ export const showtimeFormSchema = z.object({
   startClock: z.string().trim().regex(/^\d{2}:\d{2}$/, 'Chọn giờ bắt đầu hợp lệ'),
   status: z.enum(['scheduled', 'on_sale'], { error: 'Chọn trạng thái ban đầu' }),
 });
+
+export const checkInSchema = z.object({
+  qrToken: z
+    .string()
+    .trim()
+    .min(1, 'Nhập mã QR hoặc mã vé để kiểm tra')
+    .max(512, 'Mã vé tối đa 512 ký tự')
+    .refine((value) => !/[^!-~]/.test(value), 'Mã vé không được chứa khoảng trắng hoặc ký tự đặc biệt không hợp lệ'),
+});
+
+export const SEAT_TYPES = ['standard', 'vip', 'couple'];
+
+export const ticketPriceSchema = z.object({
+  format: z.enum(['2D', '3D', 'IMAX'], { error: 'Chọn định dạng chiếu' }),
+  seatType: z.enum(SEAT_TYPES, { error: 'Chọn loại ghế' }),
+  priceAmount: z.coerce
+    .number({ error: 'Giá vé phải là số nguyên không âm' })
+    .int('Giá vé phải là số nguyên')
+    .min(0, 'Giá vé không được âm')
+    .max(10_000_000, 'Giá vé tối đa 10.000.000 ₫'),
+  status: z.enum(['active', 'inactive'], { error: 'Chọn trạng thái' }),
+});
+
+export const comboSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Tên combo tối thiểu 2 ký tự')
+    .max(150, 'Tên combo tối đa 150 ký tự'),
+  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự').optional().default(''),
+  priceAmount: z.coerce
+    .number({ error: 'Giá combo phải là số nguyên không âm' })
+    .int('Giá combo phải là số nguyên')
+    .min(0, 'Giá combo không được âm')
+    .max(10_000_000, 'Giá combo tối đa 10.000.000 ₫'),
+  status: z.enum(['active', 'inactive'], { error: 'Chọn trạng thái' }),
+});
+
+export const USER_ROLES = ['customer', 'staff', 'manager', 'admin'];
+
+export const userRoleSchema = z
+  .object({
+    role: z.enum(USER_ROLES, { error: 'Chọn vai trò' }),
+    cinemaId: z.string().optional().default(''),
+    status: z.enum(['active', 'locked'], { error: 'Chọn trạng thái tài khoản' }),
+  })
+  .superRefine((data, ctx) => {
+    if (['staff', 'manager'].includes(data.role) && !data.cinemaId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cinemaId'],
+        message: 'Chọn rạp phụ trách cho nhân viên hoặc quản lý',
+      });
+    }
+  });

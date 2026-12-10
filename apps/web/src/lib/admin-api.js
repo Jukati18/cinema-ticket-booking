@@ -298,7 +298,203 @@ export const adminApi = {
     await authRequest(`/showtimes/${enc(showtimeId)}`, { method: 'DELETE' });
   },
 
-  async listTicketPrices(format, signal) {
-    return fetchAllPages('/ticket-prices', format ? { format } : {}, signal);
+  async listTicketPrices({ format, seatType, includeInactive = true } = {}, signal) {
+    return fetchAllPages(
+      '/ticket-prices',
+      {
+        format,
+        seatType,
+        includeInactive: includeInactive ? 'true' : 'false',
+      },
+      signal,
+    );
+  },
+
+  async upsertTicketPrices(prices) {
+    const payload = {
+      prices: prices.map((item) => ({
+        format: item.format,
+        seatType: item.seatType,
+        priceAmount: Number(item.priceAmount),
+        isActive: item.isActive ?? true,
+      })),
+    };
+    const { data } = await authRequest('/ticket-prices', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+
+  async updateTicketPrice(priceId, updates) {
+    const payload = pickDefined(
+      {
+        priceAmount: updates.priceAmount !== undefined ? Number(updates.priceAmount) : undefined,
+        isActive: updates.isActive,
+      },
+      ['priceAmount', 'isActive'],
+    );
+    const { data } = await authRequest(`/ticket-prices/${enc(priceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+
+  // --- Combos ---
+  async listCombos(signal) {
+    const rows = await fetchAllPages('/combos', {}, signal);
+    return rows.map((combo) => ({ ...combo, isActive: combo.isActive ?? true }));
+  },
+
+  async createCombo(input) {
+    const payload = {
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+      priceAmount: Number(input.priceAmount),
+      isActive: input.isActive ?? true,
+    };
+    const { data } = await authRequest('/combos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+
+  async updateCombo(comboId, updates) {
+    const payload = pickDefined(
+      {
+        name: updates.name !== undefined ? updates.name.trim() : undefined,
+        description: updates.description !== undefined ? (updates.description?.trim() || null) : undefined,
+        priceAmount: updates.priceAmount !== undefined ? Number(updates.priceAmount) : undefined,
+        isActive: updates.isActive,
+      },
+      ['name', 'description', 'priceAmount', 'isActive'],
+    );
+    const { data } = await authRequest(`/combos/${enc(comboId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+
+  async deleteCombo(comboId) {
+    await authRequest(`/combos/${enc(comboId)}`, { method: 'DELETE' });
+  },
+
+  // --- Users & Role Management ---
+  async listUsers(signal) {
+    try {
+      const items = await fetchAllPages('/users', {}, signal);
+      return { supported: true, items };
+    } catch (error) {
+      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
+        return { supported: false, items: [] };
+      }
+      throw error;
+    }
+  },
+
+  async updateUser(userId, updates) {
+    const payload = pickDefined(
+      {
+        role: updates.role,
+        cinemaId: updates.cinemaId,
+        status: updates.status,
+      },
+      ['role', 'cinemaId', 'status'],
+    );
+    const { data } = await authRequest(`/users/${enc(userId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+
+  // --- Check-in & Audience Operations (SCRUM-43) ---
+  async checkInTicket(qrToken) {
+    const { data } = await authRequest('/tickets/check-in', {
+      method: 'POST',
+      body: JSON.stringify({ qrToken: qrToken.trim() }),
+    });
+    return data;
+  },
+
+  async getShowtimeSeats(showtimeId, signal) {
+    const { data } = await authRequest(`/showtimes/${enc(showtimeId)}/seats`, { signal });
+    return data;
+  },
+
+  async getShowtimeAudience(showtimeId, signal) {
+    try {
+      const { data } = await authRequest(`/showtimes/${enc(showtimeId)}/audience`, { signal });
+      return { supported: true, ...data };
+    } catch (error) {
+      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
+        const seatData = await adminApi.getShowtimeSeats(showtimeId, signal);
+        return { supported: false, ...seatData };
+      }
+      throw error;
+    }
+  },
+
+  // --- Operational Reports (UC21) ---
+  async getRevenueReport({ fromDate, toDate, cinemaId, movieId } = {}, signal) {
+    const qs = buildQuery({ fromDate, toDate, cinemaId, movieId });
+    try {
+      const { data } = await authRequest(`/reports/revenue${qs ? `?${qs}` : ''}`, { signal });
+      return { supported: true, ...data };
+    } catch (error) {
+      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
+        const [showtimes, screens] = await Promise.all([
+          adminApi.listShowtimes({ cinemaId, movieId, status: 'all' }, signal),
+          adminApi.listScreens(cinemaId, signal),
+        ]);
+        const seatsByRoom = new Map(screens.map((s) => [s.id, Number(s.totalSeats || 0)]));
+        const rows = showtimes
+          .filter((st) => {
+            const d = new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date(st.startTime));
+            if (fromDate && d < fromDate) return false;
+            if (toDate && d > toDate) return false;
+            return true;
+          })
+          .map((st) => {
+            const capacity = seatsByRoom.get(st.auditorium?.id) || 0;
+            const available = Number(st.availableSeats ?? capacity);
+            const ticketsSold = Math.max(0, capacity - available);
+            const revenueAmount = ticketsSold * Number(st.priceFromAmount || 0);
+            const occupancyRate = capacity > 0 ? Math.round((ticketsSold / capacity) * 1000) / 10 : 0;
+            return {
+              id: st.id,
+              movieTitle: st.movie?.title || '—',
+              cinemaName: st.cinema?.name || '—',
+              roomName: st.auditorium?.name || '—',
+              startTime: st.startTime,
+              ticketsSold,
+              capacity,
+              occupancyRate,
+              revenueAmount,
+            };
+          });
+        const totalRevenueAmount = rows.reduce((sum, r) => sum + r.revenueAmount, 0);
+        const ticketsSold = rows.reduce((sum, r) => sum + r.ticketsSold, 0);
+        const totalCapacity = rows.reduce((sum, r) => sum + r.capacity, 0);
+        const occupancyRate = totalCapacity > 0 ? Math.round((ticketsSold / totalCapacity) * 1000) / 10 : 0;
+        return {
+          supported: false,
+          totalRevenueAmount,
+          ticketsSold,
+          totalCapacity,
+          occupancyRate,
+          items: rows,
+        };
+      }
+      throw error;
+    }
   },
 };
