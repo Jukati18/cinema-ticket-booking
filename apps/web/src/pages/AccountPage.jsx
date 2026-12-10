@@ -43,7 +43,7 @@ function CredentialsForm({ isRegister }) {
       } else {
         const user = await accountApi.login(values);
         const from = location.state?.from;
-        const target = from || (['admin', 'manager'].includes(user?.role) ? '/admin' : '/profile');
+        const target = from || (['admin', 'manager', 'staff'].includes(user?.role) ? '/admin' : '/profile');
         navigate(target, { replace: Boolean(from) });
       }
     } catch (reason) {

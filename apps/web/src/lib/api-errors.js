@@ -9,6 +9,7 @@ const messages = {
  SEAT_ALREADY_HELD:'Một số ghế vừa được khách khác giữ. Sơ đồ đã được tải lại, vui lòng chọn lại.', SEAT_ALREADY_BOOKED:'Một số ghế đã được bán. Vui lòng chọn ghế khác.', HOLD_EXPIRED:'Thời gian giữ ghế đã hết. Vui lòng chọn lại ghế.', BOOKING_ALREADY_PAID:'Đặt chỗ đã thanh toán. Bạn có thể xem vé.', ORPHAN_SEAT_NOT_ALLOWED:'Lựa chọn để lại ghế lẻ. Vui lòng chọn lại.', SEAT_LIMIT_EXCEEDED:'Mỗi lượt được chọn tối đa 8 ghế.', SHOWTIME_NOT_ON_SALE:'Suất chiếu này không còn mở bán.', CANCELLATION_NOT_ALLOWED:'Đặt chỗ này không đủ điều kiện hủy.', TICKET_ALREADY_USED:'Vé này đã được sử dụng.', PAYMENT_FAILED:'Thanh toán chưa thành công. Bạn có thể thử lại khi lượt giữ còn hạn.',
  INVALID_PAYMENT_METHOD:'Phương thức thanh toán chưa hợp lệ.', INVALID_SEATS:'Vui lòng chọn ghế hợp lệ và chọn đủ cặp ghế đôi.', INVALID_COMBO:'Combo hoặc số lượng chưa hợp lệ.', INVALID_PROMO:'Mã giảm giá không hợp lệ.', BOOKING_EXISTS:'Lượt giữ này đã có đặt chỗ. Vui lòng kiểm tra lượt đặt hiện tại.',
  CONFLICT:'Dữ liệu đang xung đột hoặc không thể thực hiện thao tác ở trạng thái hiện tại.', SHOWTIME_OVERLAP:'Suất chiếu bị trùng khung giờ với một suất khác trong cùng phòng chiếu.',
+ TICKET_NOT_ELIGIBLE:'Đơn đặt vé chưa thanh toán hoặc chưa được xác nhận.', CHECK_IN_WINDOW_CLOSED:'Ngoài khung giờ check-in (mở trước 30 phút và đóng khi hết suất).',
  NETWORK_ERROR:'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.', REQUEST_TIMEOUT:'Yêu cầu quá thời gian chờ. Vui lòng kiểm tra trạng thái trước khi gửi lại.', INVALID_RESPONSE:'Dữ liệu hệ thống chưa đúng định dạng. Vui lòng thử lại sau.',
 };
 export function errorText(error) { return messages[error?.code] || 'Không thể hoàn tất thao tác. Vui lòng thử lại sau.'; }
@@ -29,6 +30,9 @@ const adminContextConflictMessages = {
  'showtime-transition': 'Chuyển trạng thái suất chiếu không hợp lệ. Vòng đời chỉ cho phép tiến một chiều.',
  'showtime-save': 'Không thể lưu suất chiếu (rạp/phòng/phim chưa kích hoạt, phòng chưa có ghế hoặc đã có vé đặt).',
  'showtime-delete': 'Không thể xóa suất chiếu đã bắt đầu/kết thúc hoặc đã phát sinh giữ chỗ/đặt vé.',
+ 'combo-save': 'Tên combo đã tồn tại trong hệ thống.',
+ 'combo-delete': 'Không thể xóa combo đã có trong đơn đặt vé. Hãy chuyển sang Ngừng bán.',
+ 'user-save': 'Không thể cập nhật thông tin tài khoản ở trạng thái hiện tại.',
 };
 
 export function adminErrorText(error, context) {
@@ -37,7 +41,19 @@ export function adminErrorText(error, context) {
   return 'Phiên đăng nhập quản trị đã hết hạn hoặc chưa hợp lệ. Vui lòng đăng nhập lại.';
  }
  if (error.status === 403 || error.code === 'FORBIDDEN') {
+  if (context === 'check-in') {
+   return 'Chỉ tài khoản Nhân viên (staff) hoặc Quản lý rạp (manager) mới được phép check-in vé.';
+  }
   return 'Bạn không có quyền thực hiện thao tác này.';
+ }
+ if (error.code === 'TICKET_ALREADY_USED') {
+  return 'Vé này đã được check-in trước đó hoặc đã bị hủy.';
+ }
+ if (error.code === 'TICKET_NOT_ELIGIBLE') {
+  return 'Đơn đặt vé chưa thanh toán hoặc chưa được xác nhận, không thể check-in.';
+ }
+ if (error.code === 'CHECK_IN_WINDOW_CLOSED') {
+  return 'Chưa tới khung giờ check-in hoặc suất chiếu đã kết thúc (check-in mở trước giờ chiếu 30 phút).';
  }
  if (error.code === 'SHOWTIME_OVERLAP') {
   return messages.SHOWTIME_OVERLAP;
@@ -48,6 +64,7 @@ export function adminErrorText(error, context) {
    if (context === 'cinema-save') return adminContextConflictMessages['cinema-save'];
    if (context === 'screen-save') return adminContextConflictMessages['screen-save'];
    if (context === 'genre-save') return adminContextConflictMessages['genre-save'];
+   if (context === 'combo-save') return adminContextConflictMessages['combo-save'];
   }
   return (context && adminContextConflictMessages[context]) || messages.CONFLICT;
  }
@@ -58,6 +75,9 @@ export function adminErrorText(error, context) {
   return messages.VALIDATION_ERROR;
  }
  if (error.status === 404 || error.code === 'NOT_FOUND') {
+  if (context === 'check-in') {
+   return 'Không tìm thấy vé hợp lệ hoặc vé thuộc rạp khác ngoài phạm vi phụ trách.';
+  }
   return 'Không tìm thấy dữ liệu hoặc dữ liệu nằm ngoài phạm vi rạp được phân công.';
  }
  return errorText(error);

@@ -25,10 +25,11 @@ vi.mock('@/lib/admin-api', () => ({
 import { useAccount } from '@/features/auth/use-account';
 import { accountApi } from '@/lib/account-api';
 import { adminApi } from '@/lib/admin-api';
-import { AdminGuard } from '@/features/admin/auth-context';
+import { AdminGuard, RequireAdminRoles } from '@/features/admin/auth-context';
 import AdminLayout from '@/layouts/AdminLayout';
 import { Component as CinemasPage } from './CinemasPage';
 import { Component as MoviesPage } from './MoviesPage';
+import { Component as CheckInPage } from './CheckInPage';
 
 const CINEMA_1_ID = '11111111-1111-4111-8111-111111111111';
 const CINEMA_2_ID = '22222222-2222-4222-8222-222222222222';
@@ -47,10 +48,40 @@ function renderAdminRoute(initialEntry = '/admin/cinemas') {
           </AdminGuard>
         ),
         children: [
-          { path: 'cinemas', element: <CinemasPage /> },
-          { path: 'rooms', element: <div>Quản lý phòng</div> },
-          { path: 'movies', element: <MoviesPage /> },
-          { path: 'showtimes', element: <div>Quản lý suất chiếu</div> },
+          {
+            path: 'cinemas',
+            element: (
+              <RequireAdminRoles allowedRoles={['admin', 'manager']}>
+                <CinemasPage />
+              </RequireAdminRoles>
+            ),
+          },
+          {
+            path: 'rooms',
+            element: (
+              <RequireAdminRoles allowedRoles={['admin', 'manager']}>
+                <div>Quản lý phòng</div>
+              </RequireAdminRoles>
+            ),
+          },
+          {
+            path: 'movies',
+            element: (
+              <RequireAdminRoles allowedRoles={['admin', 'manager']}>
+                <MoviesPage />
+              </RequireAdminRoles>
+            ),
+          },
+          {
+            path: 'showtimes',
+            element: (
+              <RequireAdminRoles allowedRoles={['admin', 'manager']}>
+                <div>Quản lý suất chiếu</div>
+              </RequireAdminRoles>
+            ),
+          },
+          { path: 'check-in', element: <CheckInPage /> },
+          { path: 'audience', element: <div>Danh sách khán giả</div> },
         ],
       },
     ],
@@ -112,6 +143,9 @@ describe('Admin authentication guard and RBAC scoping', () => {
     expect(screen.getByRole('link', { name: 'Phòng chiếu' })).toHaveAttribute('href', '/admin/rooms');
     expect(screen.getByRole('link', { name: 'Phim & Thể loại' })).toHaveAttribute('href', '/admin/movies');
     expect(screen.getByRole('link', { name: 'Suất chiếu' })).toHaveAttribute('href', '/admin/showtimes');
+    expect(screen.getByRole('link', { name: 'Báo cáo' })).toHaveAttribute('href', '/admin/reports');
+    expect(screen.getByRole('link', { name: 'Giá vé & Combo' })).toHaveAttribute('href', '/admin/pricing');
+    expect(screen.getByRole('link', { name: 'Người dùng' })).toHaveAttribute('href', '/admin/users');
     expect(screen.getByRole('button', { name: 'Thêm rạp' })).toBeInTheDocument();
     expect(await screen.findByText('Cinema Quận 1')).toBeInTheDocument();
     expect(screen.getByText('Cinema Quận 7')).toBeInTheDocument();
@@ -139,5 +173,40 @@ describe('Admin authentication guard and RBAC scoping', () => {
     expect(screen.queryByText('Cinema Quận 7')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Thêm rạp' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Xóa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Giá vé & Combo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Người dùng' })).not.toBeInTheDocument();
+  });
+
+  it('allows staff to access check-in & audience while hiding and blocking system config routes', async () => {
+    useAccount.mockReturnValue({
+      accessToken: 'tok',
+      user: { id: 'u-staff', fullName: 'Nhân viên Châu', role: 'staff' },
+    });
+    accountApi.getProfile.mockResolvedValue({
+      id: 'u-staff',
+      email: 'staff@example.test',
+      fullName: 'Nhân viên Châu',
+      phone: null,
+      role: 'staff',
+      status: 'active',
+      emailVerified: true,
+      cinemaId: CINEMA_1_ID,
+    });
+
+    renderAdminRoute('/admin/check-in');
+
+    expect(await screen.findByRole('link', { name: 'Check-in vé' })).toHaveAttribute('href', '/admin/check-in');
+    expect(screen.getByRole('link', { name: 'Danh sách khán giả' })).toHaveAttribute('href', '/admin/audience');
+    expect(screen.queryByRole('link', { name: 'Rạp chiếu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Phòng chiếu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Phim & Thể loại' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Suất chiếu' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Báo cáo' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Đang trực quầy check-in tại Cinema Quận 1/)).toBeInTheDocument();
+
+    // Direct navigation to /admin/cinemas is blocked for staff
+    renderAdminRoute('/admin/cinemas');
+    expect(await screen.findByRole('heading', { name: 'Không có quyền truy cập trang cấu hình' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Về trang vận hành' })).toHaveAttribute('href', '/admin/check-in');
   });
 });
