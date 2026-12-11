@@ -186,9 +186,9 @@ describe('Admin & Manager CRUD endpoints (cinemas, screens, movies, showtimes)',
         id: ID.auditorium(1),
         cinemaId: ID.cinema(1),
         name: 'Phòng 01',
-        totalSeats: 10,
+        totalSeats: 64,
       });
-      expect(detailRes.body.data.seats).toHaveLength(10);
+      expect(detailRes.body.data.seats).toHaveLength(64);
 
       const badDetail = await request(app).get('/api/v1/screens/not-a-uuid');
       expect(badDetail.status).toBe(400);
