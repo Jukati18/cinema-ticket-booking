@@ -20,6 +20,7 @@ import { createBookingsRouter } from './routes/bookings.routes.js';
 import { createBookingHistoryRouter } from './routes/booking-history.routes.js';
 import { createCatalogRouter } from './routes/catalog.routes.js';
 import { createCheckInRouter } from './routes/check-in.routes.js';
+import { createDocsRouter } from './routes/docs.routes.js';
 import healthRouter from './routes/health.routes.js';
 import { createHoldsRouter } from './routes/holds.routes.js';
 import { createPricingRouter } from './routes/pricing.routes.js';
@@ -111,6 +112,7 @@ export function createApp(options = {}) {
   app.use(cookieParser());
 
   app.use('/health', healthRouter);
+  app.use('/docs', createDocsRouter());
   app.use(options.globalLimiter ?? globalRateLimit());
   app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
   app.use('/me', createProfileRouter(authService));

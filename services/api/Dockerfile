@@ -12,6 +12,7 @@ COPY --from=deps /app/packages /app/packages
 COPY services/api/package.json services/api/knexfile.js ./
 COPY services/api/db ./db
 COPY services/api/src ./src
+COPY docs/api /app/docs/api
 USER node
 EXPOSE 3001
 CMD ["node", "src/server.js"]
