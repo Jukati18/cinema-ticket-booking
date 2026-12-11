@@ -150,6 +150,7 @@ export class BookingsRepository {
         'st.format',
         'st.starts_at',
         'm.title as movie_title',
+        'm.poster_url as movie_poster_url',
         'c.name as cinema_name',
         'a.name as auditorium_name',
       )
@@ -271,6 +272,7 @@ export class BookingsRepository {
         'st.starts_at',
         'st.status as showtime_status',
         'm.title as movie_title',
+        'm.poster_url as movie_poster_url',
         'c.name as cinema_name',
         'a.name as auditorium_name',
       )

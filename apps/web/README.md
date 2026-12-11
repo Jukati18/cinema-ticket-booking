@@ -11,11 +11,11 @@ npm ci --prefix apps/web
 npm run dev --prefix apps/web
 ```
 
-Mở http://localhost:5173/movies. Mặc định dùng mock; không cần PostgreSQL hoặc backend. /admin/movies là trang demo Admin của nhóm, không thuộc phạm vi thay đổi UI khách hàng này.
+Mở http://localhost:5173/movies. Frontend dùng API thật. Khởi động các dịch vụ backend và PostgreSQL bằng Docker Compose.
 
-Vite đọc biến môi trường từ file `.env` ở root. Đặt `VITE_DATA_SOURCE=api` và `VITE_API_URL=http://localhost:3001` để chạy với backend. Mở frontend qua `http://localhost:5173` hoặc cấu hình `AUTH_ALLOWED_ORIGINS` trên API cho đúng origin của frontend. Dùng cùng hostname cho cả frontend và API để cookie refresh hoạt động. Các route đăng ký, đăng nhập, refresh và hồ sơ dùng `/auth/*` và `/me`. Danh mục, giữ ghế và lịch sử dùng `/api/v1`.
+Vite đọc biến môi trường từ file `.env` ở root. Đặt `VITE_API_URL=http://localhost:3001` để chạy với backend. Mở frontend qua `http://localhost:5173` hoặc cấu hình `AUTH_ALLOWED_ORIGINS` trên API cho đúng origin của frontend. Dùng cùng hostname cho cả frontend và API để cookie refresh hoạt động. Các route đăng ký, đăng nhập, refresh và hồ sơ dùng `/auth/*` và `/me`. Danh mục, giữ ghế và lịch sử dùng `/api/v1`.
 
-Chế độ `mock` dùng dữ liệu giả lập cho danh mục và đặt vé. Lịch sử ở chế độ API cần endpoint `GET /api/v1/me/bookings` từ SCRUM-39. Đăng ký có thể chuyển sang màn hình chờ xác thực ngay khi server tiếp nhận, còn bước hoàn tất xác thực cần endpoint xác thực email. Luồng đặt vé hoàn chỉnh ở chế độ API cần các endpoint combo, booking, thanh toán, tra cứu và hủy vé của backend.
+Bộ kiểm thử dùng dữ liệu giả lập cho danh mục và đặt vé. Lịch sử ở chế độ API cần endpoint `GET /api/v1/me/bookings` từ SCRUM-39. Đăng ký có thể chuyển sang màn hình chờ xác thực ngay khi server tiếp nhận, còn bước hoàn tất xác thực cần endpoint xác thực email. Luồng đặt vé hoàn chỉnh ở chế độ API cần các endpoint combo, booking, thanh toán, tra cứu và hủy vé của backend.
 
 ## SCRUM-33
 
@@ -52,7 +52,7 @@ Tra cứu POST /bookings/lookup dùng bookingCode + email, trả snapshot đã c
 | src/components/ShowtimeSchedule.jsx | Bộ lọc và phân trang lịch chiếu |
 | src/features/booking/use-booking-status.js | Polling có giới hạn, kiểm tra lại thủ công |
 
-## Hợp đồng API và chế độ demo
+## Hợp đồng API và dữ liệu kiểm thử
 
 Frontend dùng conventions v1.0 và OpenAPI Guest Booking trên main làm mốc tích hợp.
 

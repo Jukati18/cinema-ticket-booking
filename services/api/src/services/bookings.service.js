@@ -120,6 +120,7 @@ function toBookingDetailDto(row) {
     showtime: {
       id: row.showtime_id,
       movieTitle: row.movie_title,
+      moviePosterUrl: row.movie_poster_url ?? null,
       cinemaName: row.cinema_name,
       auditoriumName: row.auditorium_name,
       format: row.format,
@@ -642,6 +643,7 @@ export class BookingsService {
         status: row.status,
         showtime: {
           movieTitle: row.movie_title,
+          moviePosterUrl: row.movie_poster_url ?? null,
           cinemaName: row.cinema_name,
           auditoriumName: row.auditorium_name,
           format: row.format,
