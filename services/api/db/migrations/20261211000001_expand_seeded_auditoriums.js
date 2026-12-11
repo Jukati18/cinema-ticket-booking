@@ -30,7 +30,17 @@ async function resizeAuditoriums(knex, restore) {
     }
 
     if (!restore) {
-      await knex('seats').insert(added.map(({ label, ...seat }) => seat));
+      await knex('seats').insert(added.map(seat => ({
+        id: seat.id,
+        auditorium_id: seat.auditorium_id,
+        row_label: seat.row_label,
+        seat_number: seat.seat_number,
+        row_position: seat.row_position,
+        column_position: seat.column_position,
+        seat_type: seat.seat_type,
+        capacity: seat.capacity,
+        is_active: seat.is_active,
+      })));
       const showtimes = await knex('showtimes').where({ auditorium_id: auditorium.id })
         .where('starts_at', '>', knex.fn.now()).pluck('id');
       for (const showtimeId of showtimes) {
