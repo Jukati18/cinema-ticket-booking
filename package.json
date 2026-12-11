@@ -9,6 +9,7 @@
     "up": "docker compose up --build",
     "down": "docker compose down",
     "keys:generate": "node scripts/generate-service-keys.mjs",
-    "smoke": "node scripts/smoke-test.mjs"
+    "smoke": "node scripts/smoke-test.mjs",
+    "openapi:lint": "npx --yes @redocly/cli@2.83.0 lint docs/api/openapi-guest-booking-v1.yaml"
   }
 }
