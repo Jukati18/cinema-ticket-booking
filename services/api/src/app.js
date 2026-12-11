@@ -73,7 +73,6 @@ export function createApp(options = {}) {
     options.bookingsService ??
     new BookingsService(new BookingsRepository(database), {
       paymentClient,
-      notificationClient,
       webhookSecret: options.webhookSecret ?? env.WEBHOOK_SECRET,
       logger: appLogger,
     });

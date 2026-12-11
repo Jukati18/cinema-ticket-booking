@@ -3057,8 +3057,8 @@ paths:
         - **Order of checks:** the signature and timestamp are verified against the raw body first (`401`). The JSON body is validated only afterwards (`400`). Duplicate `eventId` checks run after the booking row is locked, so concurrent retries are serialized.
         - **Idempotency & Replay Protection:** `eventId` is stored as Primary Key in `payment_events`. Re-delivering an already processed `eventId` returns `200 OK` with `duplicate: true` without re-issuing tickets or re-triggering refunds.
         - **State transitions on Core:**
-          - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat, dispatches `booking_confirmation` email.
-          - `payment.succeeded` (**late**, after `expiresAt`): `booking → expired` (`payment_id = NULL`, `paid_at = NULL`), no tickets issued, triggers `POST /internal/refunds` (`reason = payment_expired`), dispatches `booking_payment_expired` email.
+          - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat and queues one QR confirmation email. The worker sends after commit, independently of the webhook response.
+          - `payment.succeeded` (**late**, after `expiresAt`): `booking → expired` (`payment_id = NULL`, `paid_at = NULL`), no tickets or confirmation email issued, triggers `POST /internal/refunds` (`reason = payment_expired`).
           - `payment.failed`: records failure; booking stays `pending_payment` so user can retry while hold is valid.
           - `payment.expired`: `booking → expired`, `seat_hold → expired`, `showtime_seats → available`.
           - `refund.succeeded` / `refund.failed`: updates `bookings.refund_status` & `refunded_amount`, dispatches `refund_confirmation` email on success.

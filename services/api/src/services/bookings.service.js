@@ -170,7 +170,6 @@ export class BookingsService {
   constructor(bookingsRepository, options = {}) {
     this.bookingsRepository = bookingsRepository;
     this.paymentClient = options.paymentClient;
-    this.notificationClient = options.notificationClient;
     this.webhookSecret = options.webhookSecret ?? env.WEBHOOK_SECRET;
     this.logger = options.logger;
   }
@@ -482,7 +481,6 @@ export class BookingsService {
 
       const { booking, hold } = locked;
       let action = 'ignored_duplicate';
-      let postCommitEmail = null;
       let postCommitRefund = null;
 
       if (payload.eventType === 'payment.succeeded') {
@@ -508,12 +506,8 @@ export class BookingsService {
             });
 
           const bookingSeatRows = await trx('booking_seats as bs')
-            .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
-            .join('seats as s', 's.id', 'ss.seat_id')
             .where('bs.booking_id', booking.id)
-            .select('bs.id as booking_seat_id', 's.row_label', 's.seat_number')
-            .orderBy('s.row_position', 'asc')
-            .orderBy('s.column_position', 'asc');
+            .select('bs.id as booking_seat_id');
 
           if (bookingSeatRows.length > 0) {
             await trx('tickets').insert(
@@ -526,34 +520,10 @@ export class BookingsService {
             );
           }
 
-          const showtimeRow = await trx('showtimes as st')
-            .join('movies as m', 'm.id', 'st.movie_id')
-            .join('auditoriums as a', 'a.id', 'st.auditorium_id')
-            .join('cinemas as c', 'c.id', 'a.cinema_id')
-            .where('st.id', booking.showtime_id)
-            .select('m.title as movie_title', 'c.name as cinema_name', 'a.name as auditorium_name', 'st.format', 'st.starts_at')
-            .first();
-
-          if (showtimeRow) {
-            postCommitEmail = {
-              recipient: {
-                email: booking.contact_email,
-                fullName: booking.contact_name,
-              },
-              bookingCode: booking.booking_code,
-              showtime: {
-                movieTitle: showtimeRow.movie_title,
-                cinemaName: showtimeRow.cinema_name,
-                auditoriumName: showtimeRow.auditorium_name,
-                format: showtimeRow.format,
-                startTime: toIsoString(showtimeRow.starts_at),
-              },
-              seatLabels: bookingSeatRows.map((s) => `${s.row_label}${s.seat_number}`),
-            };
-          }
+          await trx('email_deliveries').insert({ booking_id: booking.id }).onConflict('booking_id').ignore();
 
           action = 'booking_confirmed';
-        } else {
+        } else if (booking.status !== 'confirmed' && booking.status !== 'cancelled') {
           // Late payment.succeeded after deadline -> expire & trigger auto-refund (no tickets!)
           await trx('bookings').where({ id: booking.id }).update({
             status: 'expired',
@@ -637,14 +607,9 @@ export class BookingsService {
           action,
           processedAt: toIsoString(now),
         },
-        postCommitEmail,
         postCommitRefund,
       };
     });
-
-    if (result.postCommitEmail && this.notificationClient) {
-      await this.notificationClient.sendBookingConfirmation(result.postCommitEmail);
-    }
 
     if (result.postCommitRefund && this.paymentClient) {
       try {
