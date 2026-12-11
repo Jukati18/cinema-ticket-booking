@@ -146,7 +146,6 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
-        VITE_DATA_SOURCE: ${VITE_DATA_SOURCE:-mock}
     ports:
       - "${WEB_PORT:-5173}:80"
     depends_on:

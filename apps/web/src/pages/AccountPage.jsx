@@ -105,7 +105,7 @@ function BookingHistory({ userId }) {
       {history.data?.data.length ? <ul className="profile-ticket-list">{history.data.data.map(booking => <li key={booking.id} className="profile-ticket">
         <div className="profile-ticket-detail">
           <span className="profile-ticket-code"><Ticket size={16} strokeWidth={1.5} aria-hidden="true" />{booking.bookingCode}</span>
-          <h3>{booking.movieTitle}</h3>
+          <h3 className="movie-title">{booking.movieTitle}</h3>
           <p>{booking.cinemaName} · {showtime(booking.startTime)}</p>
           {booking.seatLabels?.length > 0 && <p>Ghế {booking.seatLabels.join(', ')}</p>}
         </div>

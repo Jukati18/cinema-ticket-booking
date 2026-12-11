@@ -3,7 +3,7 @@ import { mockTransport } from '../mocks/contract';
 import { bookingSession } from './booking-session';
 import { accountAccessToken, authenticatedRequest } from './account-api';
 import { bookingShowtime } from './booking-dto';
-export const isMock=import.meta.env.VITE_DATA_SOURCE!=='api';
+export const isMock=import.meta.env.MODE==='test' && !import.meta.env.PROD;
 const read=createRequester(isMock?mockTransport:undefined);
 const enc=encodeURIComponent;
 const query=params=>new URLSearchParams(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=='')).toString();
@@ -53,8 +53,8 @@ export const cinemaApi={
  async getCombos(){return (await all('/combos')).map(comboView);},
  async getShowtimes(movieId,signal){return (await all('/showtimes',movieId?{movieId}:{},signal)).map(showView);},
  async getShowtime(id){const view=showView((await read(`/showtimes/${enc(id)}`)).data);showsById.set(id,view);return view;},
- async getSeats(id){
-  const {data}=await asVisitor(`/showtimes/${enc(id)}/seats`);
+ async getSeats(id,signal){
+  const {data}=await asVisitor(`/showtimes/${enc(id)}/seats`,{signal});
   const seats=data.seats.map(s=>({...s,id:s.label,row:s.rowLabel,number:s.seatNumber,apiId:s.id,status:s.status==='booked'?'sold':s.status,price:s.priceAmount}));
   seatMaps.set(id,seats);
   return {...data,seats};

@@ -1,4 +1,5 @@
 const messages = {
+ SEAT_NOT_SELECTABLE:'Một số ghế không còn khả dụng. Vui lòng chọn ghế khác.',
  INVALID_CREDENTIALS:'Email hoặc mật khẩu chưa đúng.', EMAIL_NOT_VERIFIED:'Email chưa được xác thực.',
  HOLD_ALREADY_USED:'Lượt giữ này đã được dùng để đặt vé.', PAYMENT_IN_PROGRESS:'Giao dịch đang được xử lý. Bạn có thể kiểm tra trạng thái đặt vé.',
  COMBO_NOT_AVAILABLE:'Combo này hiện không còn bán.', COMBO_QUANTITY_EXCEEDED:'Số lượng combo vượt quá giới hạn.',
