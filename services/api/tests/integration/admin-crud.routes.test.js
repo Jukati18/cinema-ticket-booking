@@ -439,8 +439,8 @@ describe('Admin & Manager CRUD endpoints (cinemas, screens, movies, showtimes)',
       expect(created.body.data).toMatchObject({
         status: 'scheduled',
         format: '2D',
-        totalSeats: 10,
-        availableSeats: 10,
+        totalSeats: 64,
+        availableSeats: 64,
       });
       const showtimeId = created.body.data.id;
       cleanupIds.showtimes.push(showtimeId);
