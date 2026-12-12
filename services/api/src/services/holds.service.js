@@ -175,6 +175,7 @@ export class HoldsService {
   constructor(holdsRepository, options = {}) {
     this.holdsRepository = holdsRepository;
     this.holdTtlSeconds = options.holdTtlSeconds ?? env.HOLD_TTL_SECONDS;
+    this.maxActiveHoldsPerIp = options.maxActiveHoldsPerIp ?? 3;
   }
 
   async getShowtimeSeats(showtimeId, caller = {}) {
@@ -269,6 +270,18 @@ export class HoldsService {
         now,
       });
 
+      if (!caller.userId && caller.clientIp && this.maxActiveHoldsPerIp > 0) {
+        const activeIpCount = await this.holdsRepository.countActiveHoldsForIp(
+          caller.clientIp,
+          now,
+          { excludeHoldId: releasablePreviousHold?.id ?? null },
+          trx,
+        );
+        if (activeIpCount >= this.maxActiveHoldsPerIp) {
+          throw new ApiError(429, 'RATE_LIMITED', 'Too many active seat holds from this IP address');
+        }
+      }
+
       const showtimeStartMs = new Date(showtime.starts_at).getTime();
       const expiresAt = new Date(Math.min(now.getTime() + this.holdTtlSeconds * 1000, showtimeStartMs));
       if (expiresAt.getTime() <= now.getTime()) {
@@ -287,6 +300,7 @@ export class HoldsService {
           showtimeId,
           userId: caller.userId ?? null,
           tokenHash,
+          clientIp: caller.clientIp ?? null,
           createdAt: now,
           expiresAt,
         },

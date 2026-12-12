@@ -58,3 +58,11 @@ export function checkInRateLimit() {
     message: 'Too many check-in requests',
   });
 }
+
+export function holdRateLimit(options = {}) {
+  return createLimiter({
+    windowMs: options.windowMs ?? 60_000,
+    limit: options.limit ?? 20,
+    message: 'Too many seat hold attempts. Please wait before trying again.',
+  });
+}

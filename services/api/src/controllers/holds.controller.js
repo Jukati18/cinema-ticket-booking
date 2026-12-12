@@ -45,7 +45,7 @@ export function createHoldsController(holdsService, authService) {
         const showtimeId = parseUuidParam(req.params.showtimeId, 'showtimeId');
         const body = parseSeatHoldBody(req.body);
         const caller = await resolveCaller(req, authService, { required: false });
-        const payload = await holdsService.createSeatHold(showtimeId, body, caller);
+        const payload = await holdsService.createSeatHold(showtimeId, body, { ...caller, clientIp: req.ip });
         res.location(`/api/v1/holds/${payload.data.id}`).status(201).json(payload);
       } catch (error) {
         next(error);

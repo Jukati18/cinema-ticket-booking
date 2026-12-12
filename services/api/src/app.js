@@ -50,7 +50,11 @@ export function createApp(options = {}) {
   const screensService = options.screensService ?? new ScreensService(new ScreensRepository(database));
   const showtimesService = options.showtimesService ?? new ShowtimesService(new ShowtimesRepository(database));
   const holdsService =
-    options.holdsService ?? new HoldsService(new HoldsRepository(database), { holdTtlSeconds: options.holdTtlSeconds });
+    options.holdsService ??
+    new HoldsService(new HoldsRepository(database), {
+      holdTtlSeconds: options.holdTtlSeconds,
+      maxActiveHoldsPerIp: options.maxActiveHoldsPerIp,
+    });
   const pricingService = options.pricingService ?? new PricingService(new PricingRepository(database));
   const paymentClient =
     options.paymentClient ??
@@ -120,7 +124,7 @@ export function createApp(options = {}) {
   app.use('/api/v1', createCatalogRouter(catalogService, authService));
   app.use('/api/v1', createScreensRouter(screensService, authService));
   app.use('/api/v1', createShowtimesRouter(showtimesService, authService));
-  app.use('/api/v1', createHoldsRouter(holdsService, authService));
+  app.use('/api/v1', createHoldsRouter(holdsService, authService, { holdLimiter: options.holdLimiter }));
   app.use('/api/v1', createPricingRouter(pricingService, authService));
   app.use('/api/v1', createBookingsRouter(bookingsService, authService, { lookupLimiter: options.lookupLimiter }));
   app.use('/api/v1', createCheckInRouter(checkInService, authService));
