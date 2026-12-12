@@ -1,6 +1,6 @@
 # docs
 
-Project documentation for the Cinema Ticket Booking System. Documents are written in Markdown so they can be reviewed in Pull Requests.
+Project documentation for the Cinema Ticket Booking System. Most documents are written in Markdown so they can be reviewed in Pull Requests.
 
 ## Folders
 
@@ -8,9 +8,23 @@ Project documentation for the Cinema Ticket Booking System. Documents are writte
 - `architecture/`: architecture diagrams, SOA, CSR vs SSR comparison
 - `database/`: ERD, table descriptions, indexes
 - `meeting-notes/`: notes of team meetings, one file per meeting (`YYYY-MM-DD.md`)
+- `planning/`: sprint plans, deadlines, and dependencies between tickets
 - `report/`: final report content
 - `requirements/`: use cases and user stories, one file per module
 - `assets/`: exported images used by the documents
+
+## planning/
+
+- [Sprint 3 plan (v2)](planning/Ke_hoach_Sprint_3_Cinema_Ticket_Booking-v2.docx) covers the December 6–12, 2026 sprint, including the Jira ticket order and dependencies.
+
+### SCRUM-39 giai đoạn 2 — chờ SCRUM-38 và SCRUM-36
+
+- [ ] SCRUM-38 tạo được booking cho guest và customer, lưu `bookings.user_id` cho customer.
+- [ ] SCRUM-36 xác nhận thanh toán trong Core và phát hành vé trước khi gửi email. Thêm link hai PR phụ thuộc ở đây khi có.
+- [ ] Ghi một tác vụ gửi duy nhất theo booking trong transaction xác nhận. Worker gửi sau commit, lưu trạng thái và thử lại lỗi tạm thời sau 30 giây, 2 phút và 10 phút. Lỗi mail giữ nguyên booking đã xác nhận.
+- [ ] Chạy Docker Compose và kiểm tra email QR trong Mailpit, lịch sử của customer, webhook lặp, thanh toán thất bại hoặc trễ hạn, và trường hợp retry hết lượt.
+
+Giai đoạn 1 cung cấp API lịch sử, kiểm thử lịch sử cho SCRUM-40 và hỗ trợ QR ở Notification. Đóng SCRUM-39 sau khi giai đoạn 2 qua kiểm thử tích hợp.
 
 ## requirements/
 

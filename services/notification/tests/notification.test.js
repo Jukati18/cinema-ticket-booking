@@ -1,4 +1,6 @@
 import request from 'supertest';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { NotificationService } from '../src/services/notification.service.js';
@@ -17,6 +19,7 @@ const payload = {
   },
   seatLabels: ['B01', 'B02'],
 };
+const tickets = [{ seatLabel: 'B01', qrToken: 'tk_demo_B01' }, { seatLabel: 'B02', qrToken: 'tk_demo_B02' }];
 
 function quietLogger() {
   return createLogger({ write() {} });
@@ -111,6 +114,46 @@ describe('POST /api/v1/internal/notifications/booking-confirmation', () => {
 });
 
 describe('NotificationService', () => {
+  it('attaches a decodable PNG for each seat without returning or writing raw QR text', async () => {
+    const sendMail = vi.fn().mockResolvedValue({ messageId: '<with-qr@cinema.local>' });
+    const service = new NotificationService({
+      transporter: { sendMail }, from: 'Cinema Booking <no-reply@cinema.local>', logger: quietLogger(),
+    });
+    const response = await request(appWithService(service))
+      .post('/api/v1/internal/notifications/booking-confirmation')
+      .set('X-Api-Key', apiKey)
+      .send({ ...payload, tickets });
+    expect(response.status).toBe(202);
+    const [message] = sendMail.mock.calls[0];
+    expect(message.attachments).toHaveLength(tickets.length);
+    for (const [index, attachment] of message.attachments.entries()) {
+      const ticket = tickets[index];
+      expect(attachment.filename).toContain(ticket.seatLabel);
+      expect(attachment.contentType).toBe('image/png');
+      const { data, width, height } = PNG.sync.read(attachment.content);
+      expect(jsQR(new Uint8ClampedArray(data), width, height)?.data).toBe(ticket.qrToken);
+      expect(response.text + message.text + message.html).not.toContain(ticket.qrToken);
+    }
+    expect(message.html).toContain('ảnh đính kèm');
+  });
+
+  it.each([
+    [tickets.slice(0, 1)],
+    [[tickets[0], { ...tickets[1], seatLabel: 'A99' }]],
+    [[tickets[0], { ...tickets[1], seatLabel: 'B01' }]],
+    [[tickets[0], { ...tickets[1], qrToken: tickets[0].qrToken }]],
+  ])('rejects incomplete, mismatched or duplicated ticket data (%o)', async (invalidTickets) => {
+    const notificationService = { sendBookingConfirmation: vi.fn() };
+    const response = await request(appWithService(notificationService))
+      .post('/api/v1/internal/notifications/booking-confirmation')
+      .set('X-Api-Key', apiKey)
+      .send({ ...payload, tickets: invalidTickets });
+    expect(response.status).toBe(400);
+    expect(response.body.error.details).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'tickets' })]));
+    expect(response.text).not.toContain(tickets[0].qrToken);
+    expect(notificationService.sendBookingConfirmation).not.toHaveBeenCalled();
+  });
+
   it('sends text and escaped HTML without a QR attachment', async () => {
     const sendMail = vi.fn().mockResolvedValue({ messageId: '<message-2@cinema.local>' });
     const service = new NotificationService({

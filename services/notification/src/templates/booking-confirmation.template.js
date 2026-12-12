@@ -23,6 +23,9 @@ export function renderBookingConfirmation(payload) {
   const seats = payload.seatLabels.join(', ');
   const subjectMovieTitle = payload.showtime.movieTitle.replace(/[\r\n]+/g, ' ');
   const subject = `Xác nhận đặt vé ${payload.bookingCode} – ${subjectMovieTitle}`;
+  const entryInstructions = payload.tickets
+    ? 'Vui lòng xuất trình mã QR trong ảnh đính kèm tương ứng với từng ghế khi soát vé.'
+    : 'Vui lòng giữ mã đặt chỗ để đối chiếu tại rạp.';
 
   const text = [
     `Xin chào ${payload.recipient.fullName},`,
@@ -36,7 +39,7 @@ export function renderBookingConfirmation(payload) {
     `Suất chiếu: ${showtime}`,
     `Ghế: ${seats}`,
     '',
-    'Vui lòng giữ mã đặt chỗ để đối chiếu tại rạp.',
+    entryInstructions,
   ].join('\n');
 
   const html = `<!doctype html>
@@ -55,7 +58,7 @@ export function renderBookingConfirmation(payload) {
         <tr><th style="text-align:left;padding:6px">Suất chiếu</th><td style="padding:6px">${escapeHtml(showtime)}</td></tr>
         <tr><th style="text-align:left;padding:6px">Ghế</th><td style="padding:6px">${escapeHtml(seats)}</td></tr>
       </table>
-      <p>Vui lòng giữ mã đặt chỗ để đối chiếu tại rạp.</p>
+      <p>${entryInstructions}</p>
     </main>
   </body>
 </html>`;

@@ -12,6 +12,8 @@ info:
     5. Payment Service & HMAC webhook (`POST /internal/payments`, `POST /internal/refunds`, `POST /internal/webhooks/payments`)
     6. Booking confirmation email (`POST /internal/notifications/booking-confirmation`)
     7. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
+    8. Customer booking history (`GET /me/bookings`)
+    9. Ticket check-in for cinema staff and managers (`POST /tickets/check-in`, UC18)
 
     ### Frozen Conventions (v1.0)
     - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
@@ -45,6 +47,8 @@ tags:
     description: Chain-wide popcorn and drink combos (UC04)
   - name: Bookings & Payments
     description: Guest booking creation, payment initiation, polling, lookup, and cancellation (UC05, UC06, UC07, UC08)
+  - name: Tickets
+    description: Check in issued tickets at the assigned cinema (UC18)
   - name: Payment Service & Webhook (Internal)
     description: Server-to-server Payment Service APIs and HMAC-signed Core webhook callback (UC05, UC08, UC23)
   - name: Notification Service (Internal)
@@ -95,7 +99,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-   /internal/notifications/booking-confirmation:
+  /internal/notifications/booking-confirmation:
     servers:
       - url: "{notificationApiUrl}/api/v1"
         description: Notification Service API v1
@@ -110,7 +114,8 @@ paths:
       description: |
         Accepts a confirmed booking snapshot from the Core service and submits one HTML and plain-text
         email to SMTP. A `202` response means SMTP accepted the message; it does not mean the recipient read it.
-        SCRUM-20 does not add QR attachments, persistence, retries, or idempotency.
+        If `tickets` is supplied, the message includes one PNG QR attachment for each booked seat.
+        Core is responsible for delivery tracking and retries.
       security:
         - ServiceApiKeyAuth: []
       requestBody:
@@ -131,6 +136,11 @@ paths:
                 format: 2D
                 startTime: "2026-11-30T07:00:00.000Z"
               seatLabels: [B01, B02]
+              tickets:
+                - seatLabel: B01
+                  qrToken: tk_demo_B01
+                - seatLabel: B02
+                  qrToken: tk_demo_B02
       responses:
         "202":
           description: Email accepted by SMTP
@@ -229,6 +239,61 @@ paths:
                     properties:
                       user:
                         $ref: "#/components/schemas/ProfileUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /me/bookings:
+    get:
+      tags: [Account]
+      operationId: listMyBookings
+      summary: List the authenticated customer's bookings
+      description: Lists only bookings owned by the authenticated customer, newest first, across all booking statuses. Guest bookings, contact details, and QR credentials are excluded.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: The customer's paginated booking summaries
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CustomerBookingSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                    bookingCode: CB7K3M9P
+                    status: confirmed
+                    createdAt: "2026-11-30T03:00:00.000Z"
+                    movieTitle: Bí mật thành phố
+                    cinemaName: Cinema Quận 1
+                    auditoriumName: Phòng 01
+                    startTime: "2026-11-30T07:00:00.000Z"
+                    seatLabels: [B01, B02]
+                    totalAmount: 150000
+                meta: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2700,6 +2765,84 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   # ---------- Payment Service & Webhook (Internal Server-to-Server) ----------
+  /tickets/check-in:
+    post:
+      tags: [Tickets]
+      operationId: checkInTicket
+      summary: Check in one issued ticket
+      description: |
+        Staff and managers can check in tickets for their assigned cinema. The booking must be confirmed.
+        Check-in opens 30 minutes before showtime and closes at the showtime end. A successful request
+        marks the ticket used once. This route also limits each operator to 60 requests per minute.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [qrToken]
+              properties:
+                qrToken:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+                  not:
+                    pattern: '[^!-~]'
+                  description: Exact credential read from the ticket QR.
+      responses:
+        "200":
+          description: Ticket checked in
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ticketId, bookingCode, seatLabel, status, checkedInAt]
+                    properties:
+                      ticketId:
+                        type: string
+                        format: uuid
+                      bookingCode:
+                        type: string
+                      seatLabel:
+                        type: string
+                      status:
+                        type: string
+                        const: used
+                      checkedInAt:
+                        type: string
+                        format: date-time
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: Ticket used or cancelled (`TICKET_ALREADY_USED`), booking not confirmed (`TICKET_NOT_ELIGIBLE`), or outside the check-in window (`CHECK_IN_WINDOW_CLOSED`).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /internal/payments:
     servers:
       - url: "{paymentApiUrl}/api/v1"
@@ -2761,7 +2904,7 @@ paths:
         "401":
           $ref: "#/components/responses/InternalAuthError"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PaymentForbidden"
         "409":
           description: Payment deadline already passed (`HOLD_EXPIRED`)
           headers:
@@ -2867,7 +3010,7 @@ paths:
         "401":
           $ref: "#/components/responses/InternalAuthError"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/PaymentForbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -3061,7 +3204,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access token (15-minute TTL) used by authenticated customers instead of `X-Booking-Token`.
+      description: Access token (15-minute TTL) for authenticated Core API operations. Customers use it instead of `X-Booking-Token` for booking ownership.
     ServiceApiKeyAuth:
       type: apiKey
       in: header
@@ -3201,7 +3344,7 @@ components:
               message: Invalid or missing X-Api-Key header
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
-    Forbidden:
+    PaymentForbidden:
       description: Service token scope is insufficient (`FORBIDDEN`)
       headers:
         X-Request-Id:
@@ -3360,6 +3503,38 @@ components:
               maxLength: 32
             - type: "null"
 
+    CustomerBookingSummary:
+      type: object
+      additionalProperties: false
+      required: [id, bookingCode, status, createdAt, movieTitle, cinemaName, auditoriumName, startTime, seatLabels, totalAmount]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        createdAt:
+          type: string
+          format: date-time
+        movieTitle:
+          type: string
+        cinemaName:
+          type: string
+        auditoriumName:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        seatLabels:
+          type: array
+          items:
+            type: string
+        totalAmount:
+          type: integer
+          minimum: 0
+
     PaginationMeta:
       type: object
       required: [page, pageSize, totalItems, totalPages]
@@ -3422,6 +3597,9 @@ components:
         - COMBO_QUANTITY_EXCEEDED
         - IDEMPOTENCY_KEY_CONFLICT
         - CANCELLATION_NOT_ALLOWED
+        - TICKET_ALREADY_USED
+        - TICKET_NOT_ELIGIBLE
+        - CHECK_IN_WINDOW_CLOSED
 
     ErrorDetail:
       type: object
@@ -3586,6 +3764,26 @@ components:
             minLength: 1
             maxLength: 20
           examples: [[B01, B02]]
+        tickets:
+          type: array
+          description: Optional QR credentials. If present, supply exactly one ticket for each distinct seat in seatLabels, with a unique credential per ticket.
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [seatLabel, qrToken]
+            properties:
+              seatLabel:
+                type: string
+                minLength: 1
+                maxLength: 20
+              qrToken:
+                type: string
+                minLength: 1
+                maxLength: 512
+                not:
+                  pattern: '[^!-~]'
 
     NotificationAccepted:
       type: object
