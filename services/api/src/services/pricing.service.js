@@ -29,21 +29,21 @@ export class PricingService {
     this.pricingRepository = pricingRepository;
   }
 
-  async listCombos({ page, pageSize, offset }) {
-    const { rows, totalItems } = await this.pricingRepository.listActiveCombos({ offset, pageSize });
+  async listCombos({ includeInactive = false, page, pageSize, offset }) {
+    const { rows, totalItems } = await this.pricingRepository.listCombos({ includeInactive, offset, pageSize });
     return {
-      data: rows.map((row) => toComboDto(row)),
+      data: rows.map((row) => toComboDto(row, { includeAdminFields: includeInactive })),
       meta: buildPaginationMeta(page, pageSize, totalItems),
     };
   }
 
-  async getComboById(comboId) {
-    const row = await this.pricingRepository.findComboById(comboId, { activeOnly: true });
+  async getComboById(comboId, { includeInactive = false } = {}) {
+    const row = await this.pricingRepository.findComboById(comboId, { activeOnly: !includeInactive });
     if (!row) {
       throw new ApiError(404, 'NOT_FOUND', 'Combo not found');
     }
     return {
-      data: toComboDto(row),
+      data: toComboDto(row, { includeAdminFields: includeInactive }),
     };
   }
 

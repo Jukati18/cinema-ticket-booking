@@ -3,6 +3,7 @@ import {
   guestBookingCredentialSchema,
   parseCreateBookingBody,
   parseIdempotencyKeyHeader,
+  parseListBookingsQuery,
   paymentWebhookSchema,
 } from '../schemas/bookings.schema.js';
 import { hashBookingToken } from '../services/holds.service.js';
@@ -120,6 +121,20 @@ export function createBookingsController(bookingsService, authService) {
         const result = await bookingsService.cancelCustomerBooking(bookingId, req.auth.userId, idempotencyKey);
         res.setHeader('Cache-Control', 'no-store');
         res.status(result.status).json(result.body);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    listBookings: async (req, res, next) => {
+      try {
+        const query = parseListBookingsQuery(req.query);
+        const effectiveCinemaId = req.auth.role === 'manager' ? req.auth.cinemaId : query.cinemaId;
+        const payload = await bookingsService.listBookings({
+          ...query,
+          cinemaId: effectiveCinemaId,
+        });
+        res.json(payload);
       } catch (error) {
         next(error);
       }

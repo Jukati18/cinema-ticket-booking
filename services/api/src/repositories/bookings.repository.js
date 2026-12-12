@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { escapeLikePattern } from '../utils/query.js';
 
 const BOOKING_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -138,6 +139,7 @@ export class BookingsRepository {
         'b.created_at',
         'b.payment_due_at',
         'b.payment_id',
+        'b.payment_method',
         'b.paid_at',
         'b.cancelled_at',
         'b.seats_amount',
@@ -215,13 +217,101 @@ export class BookingsRepository {
     );
   }
 
-  async setPendingPaymentId(bookingId, paymentId, conn = this.db) {
-    await conn('bookings')
-      .where({ id: bookingId })
-      .update({
-        payment_id: paymentId,
-        updated_at: conn.fn.now(),
+  async setPendingPaymentId(bookingId, paymentId, paymentMethod = null, conn = this.db) {
+    const patch = {
+      payment_id: paymentId,
+      updated_at: conn.fn.now(),
+    };
+    if (paymentMethod) {
+      patch.payment_method = paymentMethod;
+    }
+    await conn('bookings').where({ id: bookingId }).update(patch);
+  }
+
+  async findCinemaIdForShowtime(showtimeId) {
+    const row = await this.db('showtimes as st')
+      .join('auditoriums as a', 'a.id', 'st.auditorium_id')
+      .where('st.id', showtimeId)
+      .select('a.cinema_id')
+      .first();
+    return row?.cinema_id ?? null;
+  }
+
+  async listBookings({ cinemaId, showtimeId, status, q, offset, pageSize }) {
+    const baseQuery = this.db('bookings as b')
+      .join('showtimes as st', 'st.id', 'b.showtime_id')
+      .join('movies as m', 'm.id', 'st.movie_id')
+      .join('auditoriums as a', 'a.id', 'st.auditorium_id')
+      .join('cinemas as c', 'c.id', 'a.cinema_id');
+
+    if (cinemaId) {
+      baseQuery.where('a.cinema_id', cinemaId);
+    }
+    if (showtimeId) {
+      baseQuery.where('b.showtime_id', showtimeId);
+    }
+    if (status) {
+      baseQuery.where('b.status', status);
+    }
+    if (q) {
+      const pattern = `%${escapeLikePattern(q)}%`;
+      baseQuery.where((qb) => {
+        qb.whereRaw("b.booking_code ILIKE ? ESCAPE '\\'", [pattern]).orWhereRaw(
+          "b.contact_email ILIKE ? ESCAPE '\\'",
+          [pattern],
+        );
       });
+    }
+
+    const [{ count }] = await baseQuery.clone().count({ count: '*' });
+    const rows = await baseQuery
+      .clone()
+      .select(
+        'b.id',
+        'b.booking_code',
+        'b.status',
+        'b.payment_method',
+        'b.refund_status',
+        'b.refunded_amount',
+        'b.seats_amount',
+        'b.combos_amount',
+        'b.total_amount',
+        'b.contact_name',
+        'b.contact_email',
+        'b.contact_phone',
+        'b.created_at',
+        'b.paid_at',
+        'b.cancelled_at',
+        'st.id as showtime_id',
+        'st.format',
+        'st.starts_at',
+        'm.title as movie_title',
+        'c.id as cinema_id',
+        'c.name as cinema_name',
+        'a.name as auditorium_name',
+      )
+      .orderBy('b.created_at', 'desc')
+      .orderBy('b.id', 'desc')
+      .limit(pageSize)
+      .offset(offset);
+
+    const seatLabelsByBooking = new Map(rows.map((r) => [r.id, []]));
+    if (rows.length > 0) {
+      const seats = await this.db('booking_seats as bs')
+        .join('showtime_seats as ss', 'ss.id', 'bs.showtime_seat_id')
+        .join('seats as s', 's.id', 'ss.seat_id')
+        .whereIn('bs.booking_id', [...seatLabelsByBooking.keys()])
+        .orderBy(['s.row_position', 's.column_position', 's.id'])
+        .select('bs.booking_id', 's.row_label', 's.seat_number');
+      for (const seat of seats) {
+        seatLabelsByBooking.get(seat.booking_id).push(`${seat.row_label}${seat.seat_number}`);
+      }
+    }
+
+    return {
+      rows: rows.map((row) => ({ ...row, seatLabels: seatLabelsByBooking.get(row.id) ?? [] })),
+      totalItems: Number(count),
+    };
   }
 
   async findPaymentEventById(eventId, conn) {

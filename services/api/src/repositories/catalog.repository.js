@@ -5,8 +5,11 @@ export class CatalogRepository {
     this.db = db;
   }
 
-  async listActiveCinemas({ offset, pageSize }) {
-    const baseQuery = this.db('cinemas').where('cinemas.is_active', true);
+  async listCinemas({ includeInactive = false, offset, pageSize }) {
+    const baseQuery = this.db('cinemas');
+    if (!includeInactive) {
+      baseQuery.where('cinemas.is_active', true);
+    }
 
     const [{ count }] = await baseQuery.clone().count({ count: '*' });
     const rows = await baseQuery
@@ -72,8 +75,11 @@ export class CatalogRepository {
     return this.db('cinemas').where({ id: cinemaId }).del();
   }
 
-  async listActiveMovies({ q, releaseStatus, sort, offset, pageSize }) {
-    const baseQuery = this.db('movies').where('movies.status', 'active');
+  async listMovies({ q, releaseStatus, includeInactive = false, sort, offset, pageSize }) {
+    const baseQuery = this.db('movies');
+    if (!includeInactive) {
+      baseQuery.where('movies.status', 'active');
+    }
 
     if (q) {
       baseQuery.whereRaw("movies.title ILIKE ? ESCAPE '\\'", [`%${escapeLikePattern(q)}%`]);
@@ -105,6 +111,7 @@ export class CatalogRepository {
         'movies.poster_url',
         'movies.duration_minutes',
         'movies.age_classification',
+        'movies.status',
         this.db.raw(
           `EXISTS (SELECT 1 FROM showtimes st WHERE st.movie_id = movies.id AND st.status = 'on_sale') AS has_on_sale`,
         ),
@@ -223,6 +230,55 @@ export class CatalogRepository {
 
   async deleteMovie(movieId) {
     return this.db('movies').where({ id: movieId }).del();
+  }
+
+  async listGenres({ offset, pageSize }) {
+    const baseQuery = this.db('genres');
+    const [{ count }] = await baseQuery.clone().count({ count: '*' });
+    const rows = await baseQuery
+      .clone()
+      .select('id', 'name')
+      .orderBy('name', 'asc')
+      .orderBy('id', 'asc')
+      .limit(pageSize)
+      .offset(offset);
+
+    return {
+      rows,
+      totalItems: Number(count),
+    };
+  }
+
+  async findGenreById(genreId) {
+    return (await this.db('genres').where({ id: genreId }).select('id', 'name').first()) ?? null;
+  }
+
+  async findGenreByName(name, excludeId = null) {
+    const qb = this.db('genres').whereRaw('lower(name) = lower(?)', [name]);
+    if (excludeId) qb.andWhereNot('id', excludeId);
+    return (await qb.first()) ?? null;
+  }
+
+  async createGenre({ name }) {
+    const [row] = await this.db('genres').insert({ name }).returning(['id', 'name']);
+    return row;
+  }
+
+  async updateGenre(genreId, { name }) {
+    const [row] = await this.db('genres')
+      .where({ id: genreId })
+      .update({ name, updated_at: this.db.fn.now() })
+      .returning(['id', 'name']);
+    return row ?? null;
+  }
+
+  async countMoviesForGenre(genreId) {
+    const [{ count }] = await this.db('movie_genres').where({ genre_id: genreId }).count({ count: '*' });
+    return Number(count);
+  }
+
+  async deleteGenre(genreId) {
+    return this.db('genres').where({ id: genreId }).del();
   }
 
   async #loadGenresByMovieIds(movieIds) {

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { ApiError } from '../utils/api-error.js';
-import { parseBody } from '../utils/query.js';
+import { assertKnownQueryKeys, parseBody, parsePagination, parseUuidParam } from '../utils/query.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE_REGEX = /^0[0-9]{9,10}$/;
 const BOOKING_CODE_REGEX = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
+const BOOKING_STATUSES = new Set(['pending_payment', 'confirmed', 'cancelled', 'expired']);
 
 export const guestBookingCredentialSchema = z
   .object({
@@ -123,5 +124,51 @@ export function parseCreateBookingBody(body) {
   return {
     ...parsed,
     combos: normalizedCombos.map(({ comboId, quantity }) => ({ comboId, quantity })),
+  };
+}
+
+export function parseListBookingsQuery(query = {}) {
+  assertKnownQueryKeys(query, ['cinemaId', 'showtimeId', 'status', 'q', 'page', 'pageSize']);
+  const pagination = parsePagination(query);
+
+  const cinemaId = query.cinemaId !== undefined ? parseUuidParam(String(query.cinemaId), 'cinemaId') : undefined;
+  const showtimeId = query.showtimeId !== undefined ? parseUuidParam(String(query.showtimeId), 'showtimeId') : undefined;
+
+  let status;
+  if (query.status !== undefined) {
+    const rawStatus = String(query.status);
+    if (!BOOKING_STATUSES.has(rawStatus)) {
+      throw new ApiError(400, 'INVALID_QUERY', 'Invalid status filter', [
+        {
+          field: 'status',
+          code: 'invalid_enum',
+          message: 'status must be one of: pending_payment, confirmed, cancelled, expired',
+        },
+      ]);
+    }
+    status = rawStatus;
+  }
+
+  let q;
+  if (query.q !== undefined) {
+    const rawQ = String(query.q).trim();
+    if (rawQ.length < 1 || rawQ.length > 100) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Search query must be between 1 and 100 characters', [
+        {
+          field: 'q',
+          code: 'invalid_length',
+          message: 'q must be between 1 and 100 characters',
+        },
+      ]);
+    }
+    q = rawQ;
+  }
+
+  return {
+    ...pagination,
+    cinemaId,
+    showtimeId,
+    status,
+    q,
   };
 }

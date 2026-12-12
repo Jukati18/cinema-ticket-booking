@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { env } from '../config/env.js';
 import { generateBookingCode } from '../repositories/bookings.repository.js';
 import { ApiError } from '../utils/api-error.js';
+import { buildPaginationMeta } from '../utils/query.js';
 
 const WEBHOOK_MAX_SKEW_SECONDS = 300;
 const GUEST_TERMINAL_READ_WINDOW_MS = 30 * 60_000;
@@ -80,11 +81,12 @@ function isHoldOwnedByCaller(hold, caller) {
 }
 
 function toBookingDetailDto(row) {
+  const paymentMethod = row.payment_method ?? 'mock_card';
   let payment = null;
   if (row.status === 'confirmed' && row.payment_id) {
     payment = {
       id: row.payment_id,
-      method: 'mock_card',
+      method: paymentMethod,
       status: 'succeeded',
       failureCode: null,
     };
@@ -92,14 +94,14 @@ function toBookingDetailDto(row) {
     if (row.payment_id) {
       payment = {
         id: row.payment_id,
-        method: 'mock_card',
+        method: paymentMethod,
         status: 'pending',
         failureCode: null,
       };
     } else if (row.latestPaymentEvent?.event_type === 'payment.failed') {
       payment = {
         id: row.latestPaymentEvent.payment_id,
-        method: 'mock_card',
+        method: paymentMethod,
         status: 'failed',
         failureCode: 'PAYMENT_FAILED',
       };
@@ -107,7 +109,7 @@ function toBookingDetailDto(row) {
   } else if (row.status === 'cancelled' && row.payment_id) {
     payment = {
       id: row.payment_id,
-      method: 'mock_card',
+      method: paymentMethod,
       status: 'succeeded',
       failureCode: null,
     };
@@ -172,6 +174,46 @@ export class BookingsService {
     this.paymentClient = options.paymentClient;
     this.webhookSecret = options.webhookSecret ?? env.WEBHOOK_SECRET;
     this.logger = options.logger;
+  }
+
+  async resolveShowtimeCinemaId(showtimeId) {
+    return this.bookingsRepository.findCinemaIdForShowtime(showtimeId);
+  }
+
+  async listBookings(params) {
+    const { rows, totalItems } = await this.bookingsRepository.listBookings(params);
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        bookingCode: row.booking_code,
+        status: row.status,
+        paymentMethod: row.payment_method ?? null,
+        refundStatus: row.refund_status,
+        refundedAmount: Number(row.refunded_amount),
+        seatsAmount: Number(row.seats_amount),
+        combosAmount: Number(row.combos_amount),
+        totalAmount: Number(row.total_amount),
+        createdAt: toIsoString(row.created_at),
+        paidAt: toIsoString(row.paid_at),
+        cancelledAt: toIsoString(row.cancelled_at),
+        contact: {
+          fullName: row.contact_name,
+          email: row.contact_email,
+          phone: row.contact_phone,
+        },
+        showtime: {
+          id: row.showtime_id,
+          movieTitle: row.movie_title,
+          cinemaId: row.cinema_id,
+          cinemaName: row.cinema_name,
+          auditoriumName: row.auditorium_name,
+          format: row.format,
+          startTime: toIsoString(row.starts_at),
+        },
+        seatLabels: row.seatLabels,
+      })),
+      meta: buildPaginationMeta(params.page, params.pageSize, totalItems),
+    };
   }
 
   async createBooking(input, idempotencyKey, caller) {
@@ -425,7 +467,8 @@ export class BookingsService {
       { idempotencyKey, demoScenario },
     );
 
-    await this.bookingsRepository.setPendingPaymentId(booking.id, payment.id);
+    const resolvedMethod = payment.method ?? method;
+    await this.bookingsRepository.setPendingPaymentId(booking.id, payment.id, resolvedMethod);
 
     const responseBody = {
       data: {

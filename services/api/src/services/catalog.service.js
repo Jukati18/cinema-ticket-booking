@@ -21,8 +21,8 @@ function toCinemaDto(row, { includeAdminFields = false } = {}) {
   return dto;
 }
 
-function toMovieSummaryDto(row) {
-  return {
+function toMovieSummaryDto(row, { includeAdminFields = false } = {}) {
+  const dto = {
     id: row.id,
     title: row.title,
     posterUrl: row.poster_url ?? null,
@@ -30,6 +30,17 @@ function toMovieSummaryDto(row) {
     ageClassification: row.age_classification ?? null,
     releaseStatus: row.has_on_sale ? 'now_showing' : 'coming_soon',
     genres: row.genres ?? [],
+  };
+  if (includeAdminFields) {
+    dto.status = row.status;
+  }
+  return dto;
+}
+
+function toGenreDto(row) {
+  return {
+    id: row.id,
+    name: row.name,
   };
 }
 
@@ -53,21 +64,21 @@ export class CatalogService {
     this.catalogRepository = catalogRepository;
   }
 
-  async listCinemas({ page, pageSize, offset }) {
-    const { rows, totalItems } = await this.catalogRepository.listActiveCinemas({ offset, pageSize });
+  async listCinemas({ includeInactive = false, page, pageSize, offset }) {
+    const { rows, totalItems } = await this.catalogRepository.listCinemas({ includeInactive, offset, pageSize });
     return {
-      data: rows.map((row) => toCinemaDto(row)),
+      data: rows.map((row) => toCinemaDto(row, { includeAdminFields: includeInactive })),
       meta: buildPaginationMeta(page, pageSize, totalItems),
     };
   }
 
-  async getCinemaById(cinemaId) {
-    const row = await this.catalogRepository.findCinemaById(cinemaId, { activeOnly: true });
+  async getCinemaById(cinemaId, { includeInactive = false } = {}) {
+    const row = await this.catalogRepository.findCinemaById(cinemaId, { activeOnly: !includeInactive });
     if (!row) {
       throw new ApiError(404, 'NOT_FOUND', 'Cinema not found');
     }
     return {
-      data: toCinemaDto(row),
+      data: toCinemaDto(row, { includeAdminFields: includeInactive }),
     };
   }
 
@@ -128,15 +139,16 @@ export class CatalogService {
   }
 
   async listMovies(params) {
-    const { rows, totalItems } = await this.catalogRepository.listActiveMovies(params);
+    const includeInactive = Boolean(params.includeInactive);
+    const { rows, totalItems } = await this.catalogRepository.listMovies({ ...params, includeInactive });
     return {
-      data: rows.map(toMovieSummaryDto),
+      data: rows.map((row) => toMovieSummaryDto(row, { includeAdminFields: includeInactive })),
       meta: buildPaginationMeta(params.page, params.pageSize, totalItems),
     };
   }
 
-  async getMovieById(movieId) {
-    const row = await this.catalogRepository.findMovieById(movieId, { activeOnly: true });
+  async getMovieById(movieId, { includeInactive = false } = {}) {
+    const row = await this.catalogRepository.findMovieById(movieId, { activeOnly: !includeInactive });
     if (!row) {
       throw new ApiError(404, 'NOT_FOUND', 'Movie not found');
     }
@@ -192,6 +204,92 @@ export class CatalogService {
     } catch (error) {
       if (error?.code === '23503') {
         throw new ApiError(409, 'CONFLICT', 'Cannot delete movie because it is referenced by showtimes');
+      }
+      throw error;
+    }
+  }
+
+  async listGenres({ page, pageSize, offset }) {
+    const { rows, totalItems } = await this.catalogRepository.listGenres({ offset, pageSize });
+    return {
+      data: rows.map(toGenreDto),
+      meta: buildPaginationMeta(page, pageSize, totalItems),
+    };
+  }
+
+  async getGenreById(genreId) {
+    const row = await this.catalogRepository.findGenreById(genreId);
+    if (!row) {
+      throw new ApiError(404, 'NOT_FOUND', 'Genre not found');
+    }
+    return {
+      data: toGenreDto(row),
+    };
+  }
+
+  async createGenre(input) {
+    const duplicate = await this.catalogRepository.findGenreByName(input.name);
+    if (duplicate) {
+      throw new ApiError(409, 'CONFLICT', 'A genre with this name already exists', [
+        { field: 'name', code: 'duplicate_name', message: 'Genre name already exists' },
+      ]);
+    }
+
+    try {
+      const row = await this.catalogRepository.createGenre(input);
+      return { data: toGenreDto(row) };
+    } catch (error) {
+      if (error?.code === '23505') {
+        throw new ApiError(409, 'CONFLICT', 'A genre with this name already exists', [
+          { field: 'name', code: 'duplicate_name', message: 'Genre name already exists' },
+        ]);
+      }
+      throw error;
+    }
+  }
+
+  async updateGenre(genreId, updates) {
+    const existing = await this.catalogRepository.findGenreById(genreId);
+    if (!existing) {
+      throw new ApiError(404, 'NOT_FOUND', 'Genre not found');
+    }
+
+    const duplicate = await this.catalogRepository.findGenreByName(updates.name, genreId);
+    if (duplicate) {
+      throw new ApiError(409, 'CONFLICT', 'A genre with this name already exists', [
+        { field: 'name', code: 'duplicate_name', message: 'Genre name already exists' },
+      ]);
+    }
+
+    try {
+      const row = await this.catalogRepository.updateGenre(genreId, updates);
+      return { data: toGenreDto(row) };
+    } catch (error) {
+      if (error?.code === '23505') {
+        throw new ApiError(409, 'CONFLICT', 'A genre with this name already exists', [
+          { field: 'name', code: 'duplicate_name', message: 'Genre name already exists' },
+        ]);
+      }
+      throw error;
+    }
+  }
+
+  async deleteGenre(genreId) {
+    const existing = await this.catalogRepository.findGenreById(genreId);
+    if (!existing) {
+      throw new ApiError(404, 'NOT_FOUND', 'Genre not found');
+    }
+
+    const movieCount = await this.catalogRepository.countMoviesForGenre(genreId);
+    if (movieCount > 0) {
+      throw new ApiError(409, 'CONFLICT', 'Cannot delete genre while movies are attached to it');
+    }
+
+    try {
+      await this.catalogRepository.deleteGenre(genreId);
+    } catch (error) {
+      if (error?.code === '23503') {
+        throw new ApiError(409, 'CONFLICT', 'Cannot delete genre because it is referenced by movies');
       }
       throw error;
     }

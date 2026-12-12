@@ -5,8 +5,11 @@ export class PricingRepository {
     this.db = db;
   }
 
-  async listActiveCombos({ offset, pageSize }) {
-    const baseQuery = this.db('combos').where('combos.is_active', true);
+  async listCombos({ includeInactive = false, offset, pageSize }) {
+    const baseQuery = this.db('combos');
+    if (!includeInactive) {
+      baseQuery.where('combos.is_active', true);
+    }
 
     const [{ count }] = await baseQuery.clone().count({ count: '*' });
     const rows = await baseQuery
