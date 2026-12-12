@@ -10,6 +10,15 @@ const raw=createRequester(mockTransport);
 const showId=fixtureId(showtimes[0].id);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 beforeEach(()=>{sessionStorage.clear();bookingSession.clear();});
+
+it('restores the guest booking token after an API checkout page reload', () => {
+  bookingSession.rememberHold({ id: 'hold' }, 'guest-token');
+  bookingSession.linkBooking('hold', 'booking', { persist: true });
+
+  bookingSession.clear();
+
+  expect(bookingSession.token('booking')).toBe('guest-token');
+});
 it('renders the flat booking snapshot from conventions without nested movie/cinema objects',()=>{
  const view=bookingShowtime({id:'id',movieTitle:'Phim mẫu',cinemaName:'Rạp mẫu',screenName:'Phòng 1',format:'IMAX',startTime:'2026-12-20T12:30:00.000Z'});
  expect(view).toMatchObject({movie:{title:'Phim mẫu'},cinemaName:'Rạp mẫu',roomName:'Phòng 1',startsAt:'2026-12-20T12:30:00.000Z'});

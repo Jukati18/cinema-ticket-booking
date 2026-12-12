@@ -31,7 +31,12 @@ export const bookingSession={
  selection(id){try{return JSON.parse(sessionStorage.getItem(`${storageKey}${id}.selection`))||{};}catch{return {};}},
  rememberHold(hold,token){tokens.set(hold.id,token);saveToken(hold.id,token);holds.set(hold.id,hold);},
  hold(id){return holds.get(id);},saveHold(hold){holds.set(hold.id,hold);saveSelection(hold);},token(id){return tokens.get(id)||storedToken(id);},
- linkBooking(holdId,bookingId){tokens.set(bookingId,this.token(holdId));parents.set(bookingId,holdId);},
+ linkBooking(holdId,bookingId,{persist=false}={}){
+  const token=this.token(holdId);
+  tokens.set(bookingId,token);
+  if(persist&&token)saveToken(bookingId,token);
+  parents.set(bookingId,holdId);
+ },
  draft(id,value){if(value!==undefined)drafts.set(id,value);return drafts.get(id);},
  paymentKey(id){if(!paymentKeys.has(id))paymentKeys.set(id,crypto.randomUUID());return paymentKeys.get(id);},
  retryPayment(id){paymentKeys.delete(id);},forget(id){const parent=parents.get(id);if(parent){saveToken(parent);tokens.delete(parent);holds.delete(parent);parents.delete(id);}saveToken(id);tokens.delete(id);holds.delete(id);paymentKeys.delete(id);bookingKeys.delete(id);},

@@ -1,14 +1,19 @@
 import { ApiError } from '../utils/api-error.js';
+import { createServiceTokenSigner } from './service-token.js';
 
-export function createPaymentClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
+
+  const signToken = serviceToken?.privateKeyPem ? createServiceTokenSigner(serviceToken) : null;
 
   async function postJson(path, body, { idempotencyKey, demoScenario } = {}) {
     const headers = {
       'Content-Type': 'application/json',
-      'X-Api-Key': apiKey,
       'Idempotency-Key': idempotencyKey,
     };
+    if (signToken) headers.Authorization = `Bearer ${await signToken('payments:write')}`;
+    else headers['X-Api-Key'] = apiKey;
+
     if (demoScenario) {
       headers['X-Demo-Scenario'] = demoScenario;
     }
@@ -60,10 +65,25 @@ export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, t
   const root = String(baseUrl).replace(/\/$/, '');
 
   return {
+    async sendEmailVerification(body) {
+      try {
+        const response = await fetchImpl(`${root}/api/v1/internal/notifications/email-verification`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (response.ok) return;
+        logger?.warn({ status: response.status }, 'Verification email delivery failed');
+      } catch {
+        logger?.warn('Verification email delivery failed');
+      }
+    },
     async sendBookingConfirmation(body) {
       try {
         const response = await fetchImpl(`${root}/api/v1/internal/notifications/booking-confirmation`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             'X-Api-Key': apiKey,
@@ -71,13 +91,17 @@ export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, t
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
         });
-        if (!response.ok && logger) {
-          logger.warn({ status: response.status, bookingCode: body.bookingCode }, 'Notification service returned non-2xx');
+        if (response.status === 202) {
+          const payload = await response.json().catch(() => null);
+          if (payload?.data?.status === 'accepted' && typeof payload.data.messageId === 'string' && payload.data.messageId) {
+            return { status: 'accepted', messageId: payload.data.messageId };
+          }
+          return { status: 'retry', code: 'INVALID_NOTIFICATION_RESPONSE' };
         }
-      } catch (error) {
-        if (logger) {
-          logger.warn({ err: error, bookingCode: body.bookingCode }, 'Notification delivery failed');
-        }
+        const transient = response.status >= 500 || response.status === 408 || response.status === 429;
+        return { status: transient ? 'retry' : 'rejected', code: `NOTIFICATION_HTTP_${response.status}` };
+      } catch {
+        return { status: 'retry', code: 'NOTIFICATION_UNREACHABLE' };
       }
     },
   };

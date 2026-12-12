@@ -1,10 +1,15 @@
 openapi: 3.1.0
 info:
-  title: Cinema Ticket Booking API – Guest Booking, Authentication & Payment Webhook
-  version: 1.0.0
+  title: Cinema Ticket Booking API – Core, Payment & Notification Services (v1)
+  version: 1.1.0
   description: |
-    OpenAPI 3.1 specification (v1.0) covering the full **Guest Ticket Booking Flow** (UC01–UC08, UC22, UC23)
-    and the **Payment + Notification Services** server-to-server integrations:
+    OpenAPI 3.1 specification of the **whole v1 contract** of the Cinema Ticket Booking System: the **Core API** (public, customer, staff, manager and admin
+    endpoints, including the **Guest Ticket Booking Flow** UC01–UC08, UC22, UC23) and the **Payment + Notification Services** server-to-server integrations.
+    Roles are not split into separate files: each operation declares its credential in `security` and the allowed roles in its description.
+    The file name `openapi-guest-booking-v1.yaml` is historical (the first sprint only covered the guest flow). `v1` is the major version of the API (`/api/v1`);
+    `info.version` follows semantic versioning (minor = backwards-compatible additions, major = breaking change and a new `/api/v2`).
+
+    Covered areas:
     1. Catalog, showtime listing & showtime details (`GET /movies`, `GET /movies/{movieId}`, `GET /cinemas`, `GET /showtimes`, `GET /showtimes/{showtimeId}`)
     2. Seat availability & temporary seat holds (`GET /showtimes/{showtimeId}/seats`, `POST /showtimes/{showtimeId}/holds`, `GET/PUT/DELETE /holds/{holdId}`)
     3. Combos (`GET /combos`)
@@ -14,9 +19,12 @@ info:
     7. Authenticated user profile (`GET/PATCH /me`) and reusable authorization conventions
     8. Customer booking history (`GET /me/bookings`)
     9. Ticket check-in for cinema staff and managers (`POST /tickets/check-in`, UC18)
+    10. Authentication and session (`POST /auth/register`, `/auth/verify-email`, `/auth/login`, `/auth/refresh`, `/auth/logout`)
+    11. Admin / manager management of cinemas, movies, screens, showtimes, combos and ticket prices (`POST/PATCH/DELETE` on the catalog resources, `PUT/PATCH /ticket-prices`)
+    12. Verification email (`POST /internal/notifications/email-verification`)
 
     ### Frozen Conventions (v1.0)
-    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
     - **IDs:** UUID v4 strings.
     - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
@@ -24,6 +32,8 @@ info:
     - **Nullability:** Missing values are `null` (never omitted, never `""`); empty lists are `[]`.
     - **Seat hold TTL:** `HOLD_TTL_SECONDS=420` (7 minutes), capped at `showtime.startTime`. No payment grace period.
     - **Seat capacity limit:** Max 8 seats by sum of `capacity` per hold (`standard`/`vip` = 1, `couple` = 2).
+    - **Rate limiting:** every Core API operation except `GET /health` is covered by the global limiter and may return `429 RATE_LIMITED` with a `Retry-After` header, even when `429` is not listed on the operation. Stricter limits apply to `/auth/register`, `/auth/verify-email`, `/auth/login`, `POST /bookings/lookup` and `POST /tickets/check-in`.
+    - **Health checks:** the Payment Service and Notification Service each expose their own unversioned `GET /health` (same shape as the Core API `GET /health`).
     - **Guest ownership (`X-Booking-Token`):** Stored hashed (`seat_holds.hold_token_hash`), kept by FE in `sessionStorage` (tab-scoped, cleared on completion/expiry) for F5 reload recovery. After booking reaches a terminal state (`confirmed`/`cancelled`/`expired`), the token cannot mutate state and stays read-only for `GET /bookings/{bookingId}` for a bounded window (recommended 30 minutes) so final polling succeeds.
 
 servers:
@@ -37,6 +47,8 @@ servers:
 tags:
   - name: System
     description: Service health monitoring
+  - name: Authentication
+    description: Registration, email verification, login, refresh-token rotation and logout
   - name: Account
     description: Authenticated user profile and account security
   - name: Catalog
@@ -65,11 +77,68 @@ paths:
     get:
       tags: [System]
       operationId: getHealth
+      security: []
       summary: Service health check
-      description: Unprefixed, unversioned health check endpoint.
+      description: Unprefixed, unversioned health check endpoint. It is not rate limited.
       responses:
         "200":
           description: Service is healthy
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, uptime]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+                  uptime:
+                    type: integer
+                    minimum: 0
+                    description: Process uptime in seconds.
+              example:
+                status: ok
+                service: api
+                uptime: 1280
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/register:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    post:
+      tags: [Authentication]
+      operationId: registerAccount
+      summary: Register a customer account
+      description: |
+        Creates an account with role `customer` and sends a verification email through the Notification Service.
+        The account cannot sign in until the email is verified (`POST /auth/verify-email`).
+        The role cannot be chosen by the client; unknown fields (including `role`) are rejected.
+        Passwords must be 8–72 characters and at most 72 UTF-8 bytes. The email is trimmed and lower-cased.
+        Stricter authentication rate limit applies.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+            example:
+              fullName: Nguyễn Văn An
+              email: an@example.test
+              password: strong-password
+      responses:
+        "202":
+          description: Account created and waiting for email verification
           headers:
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
@@ -81,21 +150,183 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [status, service, timestamp]
+                    required: [status, user]
                     properties:
                       status:
                         type: string
-                        enum: [ok]
-                      service:
-                        type: string
-                      timestamp:
-                        type: string
-                        format: date-time
+                        enum: [VERIFICATION_PENDING]
+                      user:
+                        $ref: "#/components/schemas/PublicUser"
               example:
                 data:
-                  status: ok
-                  service: core-api
-                  timestamp: "2026-11-30T03:20:00.000Z"
+                  status: VERIFICATION_PENDING
+                  user:
+                    id: "66666666-6666-4666-8666-666666666601"
+                    email: an@example.test
+                    fullName: Nguyễn Văn An
+                    role: customer
+                    status: active
+                    emailVerified: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: An account with this email already exists (`EMAIL_ALREADY_EXISTS`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/verify-email:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    post:
+      tags: [Authentication]
+      operationId: verifyEmail
+      summary: Verify an email address
+      description: |
+        Consumes the signed verification token from the link in the verification email (valid for 30 minutes).
+        An invalid, expired or already used token returns `400 INVALID_VERIFICATION_TOKEN`.
+        Stricter authentication rate limit applies.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+      responses:
+        "204":
+          description: Email verified
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/login:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Sign in with email and password
+      description: |
+        Returns a 15-minute access token (keep it in memory only) and sets the `cinema_refresh` cookie
+        (`HttpOnly`, `SameSite=Strict`, `Path=/auth`, `Secure` when `COOKIE_SECURE=true`).
+        An unverified account receives `403 EMAIL_NOT_VERIFIED` and a new verification email.
+        Stricter authentication rate limit applies.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: an@example.test
+              password: Cinema@123
+      responses:
+        "200":
+          $ref: "#/components/responses/AuthSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Email or password is incorrect (`INVALID_CREDENTIALS`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/refresh:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    post:
+      tags: [Authentication]
+      operationId: refreshSession
+      summary: Rotate the refresh token and get a new access token
+      description: |
+        Reads the `cinema_refresh` cookie, rotates it and returns a new access token. The request `Origin` header, when present,
+        must be in `AUTH_ALLOWED_ORIGINS` (CSRF protection for cookie endpoints). Reusing an already rotated refresh token
+        revokes the whole token family (`401 REFRESH_TOKEN_REUSED`).
+      security:
+        - RefreshCookieAuth: []
+      responses:
+        "200":
+          $ref: "#/components/responses/AuthSession"
+        "401":
+          description: Missing cookie (`UNAUTHENTICATED`), expired or invalid token (`TOKEN_EXPIRED`, `TOKEN_INVALID`) or reuse detected (`REFRESH_TOKEN_REUSED`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /auth/logout:
+    servers:
+      - url: "{apiUrl}"
+        description: Direct Core API endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the current refresh session
+      description: |
+        Revokes the refresh-token family of the `cinema_refresh` cookie (if any) and clears the cookie.
+        It succeeds even when no cookie is sent. The request `Origin` header, when present, must be in `AUTH_ALLOWED_ORIGINS`.
+      security:
+        - RefreshCookieAuth: []
+      responses:
+        "204":
+          description: Session revoked and cookie cleared
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -160,6 +391,47 @@ paths:
                   status: accepted
                   messageId: <smtp-message-id>
                   acceptedAt: "2026-12-04T10:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InternalAuthError"
+        "502":
+          $ref: "#/components/responses/UpstreamUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /internal/notifications/email-verification:
+    servers:
+      - url: "{notificationApiUrl}/api/v1"
+        description: Notification Service API v1
+        variables:
+          notificationApiUrl:
+            default: http://localhost:3003
+            description: Base origin of the Notification Service
+    post:
+      tags: [Notification Service (Internal)]
+      operationId: sendEmailVerificationEmail
+      summary: Send an email verification link
+      description: |
+        Called by Core after registration or when an unverified user signs in. Sends a plain-text email that contains `url`.
+        `204` means SMTP accepted the message. Core treats a failure as non-fatal and does not retry.
+      security:
+        - ServiceApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailVerificationRequest"
+            example:
+              email: an@example.test
+              url: "http://localhost:5173/verify-email#token=eyJhbGciOiJIUzI1NiJ9.example"
+      responses:
+        "204":
+          description: Email accepted by SMTP
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -309,6 +581,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listMovies
+      security: []
       summary: Search and list active movies (UC01)
       description: |
         Returns paginated active movies. Used for both catalog browsing and autocomplete suggestions
@@ -423,6 +696,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getMovieById
+      security: []
       summary: Get movie details (UC02)
       description: Returns full public details for an active movie, including genres, nullable `ageClassification`, and nullable `trailerUrl`.
       parameters:
@@ -545,6 +819,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listCinemas
+      security: []
       summary: List cinemas for filtering (UC01)
       description: Returns paginated list of cinemas to populate filter dropdowns.
       parameters:
@@ -577,6 +852,7 @@ paths:
                   - id: "33333333-3333-4333-8333-333333333302"
                     name: "Cinema Quận 7"
                     address: "Quận 7, TP. Hồ Chí Minh"
+                    city: "TP. Hồ Chí Minh"
                 meta:
                   page: 1
                   pageSize: 20
@@ -630,6 +906,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getCinemaById
+      security: []
       summary: Get cinema details
       parameters:
         - name: cinemaId
@@ -736,6 +1013,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listScreens
+      security: []
       summary: List active screens (auditoriums)
       parameters:
         - name: cinemaId
@@ -814,6 +1092,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getScreenById
+      security: []
       summary: Get screen details and physical seat layout
       parameters:
         - name: screenId
@@ -920,6 +1199,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listShowtimes
+      security: []
       summary: List and filter showtimes (UC01, UC02)
       description: |
         Returns paginated showtimes matching all provided filters.
@@ -1082,6 +1362,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getShowtimeById
+      security: []
       summary: Get showtime details and ticket price table (UC02, UC03)
       description: |
         Returns full details of a single showtime: movie summary, cinema & auditorium metadata,
@@ -1512,6 +1793,8 @@ paths:
             format: uuid
           example: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
       responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "200":
           description: Active seat hold details
           headers:
@@ -1714,6 +1997,8 @@ paths:
             format: uuid
           example: "9d2f7a40-1c3e-4b8a-a6d5-7e0b3f1c2a55"
       responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "204":
           description: Seat hold released (empty response body)
           headers:
@@ -1745,6 +2030,7 @@ paths:
     get:
       tags: [Combos]
       operationId: listCombos
+      security: []
       summary: List active chain-wide popcorn & drink combos (UC04)
       description: |
         Returns paginated active combos (`is_active = true`) offered across the cinema chain.
@@ -1833,6 +2119,7 @@ paths:
     get:
       tags: [Combos]
       operationId: getComboById
+      security: []
       summary: Get active combo details
       parameters:
         - name: comboId
@@ -1939,6 +2226,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listTicketPrices
+      security: []
       summary: List chain-wide ticket price rules (UC15)
       parameters:
         - name: format
@@ -2261,6 +2549,7 @@ paths:
             format: uuid
           example: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/DemoScenario"
       requestBody:
         required: true
         content:
@@ -2367,6 +2656,8 @@ paths:
             format: uuid
           example: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
       responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "200":
           description: Booking details and current lifecycle state
           headers:
@@ -2502,6 +2793,7 @@ paths:
     post:
       tags: [Bookings & Payments]
       operationId: lookupGuestBooking
+      security: []
       summary: Public guest booking lookup by code and email (UC07)
       description: |
         Looks up a booking without login using **both** `bookingCode` and `email`.
@@ -2627,6 +2919,7 @@ paths:
     post:
       tags: [Bookings & Payments]
       operationId: cancelGuestBooking
+      security: []
       summary: Cancel a guest booking according to policy (UC08)
       description: |
         Cancels a confirmed guest booking using `bookingCode` + `email`.
@@ -2856,7 +3149,7 @@ paths:
       summary: Create a simulated payment transaction in Payment Service (Core → Payment)
       description: |
         Called server-to-server by Core API when handling `POST /bookings/{bookingId}/payments`.
-        - Authenticated via timing-safe `X-Api-Key` (or service JWT).
+        - Authenticated with an Ed25519 service token (`Authorization: Bearer`, scope `payments:write`). `X-Api-Key` is accepted only as a local-development fallback.
         - Idempotent on `Idempotency-Key` (stored in `payments.idempotency_key`).
         - Payment Service processes asynchronously and posts the outcome to Core's `POST /internal/webhooks/payments` (`payment.succeeded`, `payment.failed`, or `payment.expired`).
       security:
@@ -3050,17 +3343,19 @@ paths:
     post:
       tags: [Payment Service & Webhook (Internal)]
       operationId: handlePaymentWebhook
+      security: []
       summary: Receive HMAC-signed payment/refund outcome webhook (Payment → Core – UC23)
       description: |
         Called server-to-server by Payment Service to report asynchronous payment or refund outcomes.
         - **Security (Brief §3.1):** Core verifies `X-Webhook-Signature = hex(HMAC-SHA256(WEBHOOK_SECRET, "${X-Webhook-Timestamp}.${rawBody}"))` using timing-safe comparison, and rejects requests whose `X-Webhook-Timestamp` deviates by more than **5 minutes** (`401 WEBHOOK_TIMESTAMP_EXPIRED`).
+        - **Order of checks:** the signature and timestamp are verified against the raw body first (`401`). The JSON body is validated only afterwards (`400`). Duplicate `eventId` checks run after the booking row is locked, so concurrent retries are serialized.
         - **Idempotency & Replay Protection:** `eventId` is stored as Primary Key in `payment_events`. Re-delivering an already processed `eventId` returns `200 OK` with `duplicate: true` without re-issuing tickets or re-triggering refunds.
         - **State transitions on Core:**
-          - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat, dispatches `booking_confirmation` email.
-          - `payment.succeeded` (**late**, after `expiresAt`): `booking → expired` (`payment_id = NULL`, `paid_at = NULL`), no tickets issued, triggers `POST /internal/refunds` (`reason = payment_expired`), dispatches `booking_payment_expired` email.
+          - `payment.succeeded` (before `expiresAt` & hold still `active`): `booking → confirmed`, `seat_hold → consumed`, `showtime_seats → booked`, issues 1 `ticket` (`issued`) per seat and queues one QR confirmation email. The worker sends after commit, independently of the webhook response.
+          - `payment.succeeded` (**late**, after `expiresAt`): `booking → expired` (`payment_id = NULL`, `paid_at = NULL`), no tickets or confirmation email issued, triggers `POST /internal/refunds` (`reason = payment_expired`).
           - `payment.failed`: records failure; booking stays `pending_payment` so user can retry while hold is valid.
           - `payment.expired`: `booking → expired`, `seat_hold → expired`, `showtime_seats → available`.
-          - `refund.succeeded` / `refund.failed`: updates `bookings.refund_status` & `refunded_amount`, dispatches `refund_confirmation` email on success.
+          - `refund.succeeded` / `refund.failed`: updates `bookings.refund_status` & `refunded_amount`. No email is sent.
       parameters:
         - name: X-Webhook-Timestamp
           in: header
@@ -3088,7 +3383,7 @@ paths:
               paymentSucceeded:
                 summary: Payment succeeded
                 value:
-                  eventId: "ev010000-0000-4000-8000-000000000001"
+                  eventId: "ee010000-0000-4000-8000-000000000001"
                   eventType: payment.succeeded
                   bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
                   paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
@@ -3099,7 +3394,7 @@ paths:
               paymentFailed:
                 summary: Payment rejected by mock gateway
                 value:
-                  eventId: "ev020000-0000-4000-8000-000000000002"
+                  eventId: "ee020000-0000-4000-8000-000000000002"
                   eventType: payment.failed
                   bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
                   paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d91"
@@ -3110,7 +3405,7 @@ paths:
               refundSucceeded:
                 summary: Refund completed (cancellation or late payment)
                 value:
-                  eventId: "ev140000-0000-4000-8000-000000000014"
+                  eventId: "ee140000-0000-4000-8000-000000000014"
                   eventType: refund.succeeded
                   bookingId: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
                   paymentId: "d3c1b8f0-5a27-4e69-9b04-1f8e2a6c7d90"
@@ -3137,7 +3432,7 @@ paths:
                   summary: Normal event processed
                   value:
                     data:
-                      eventId: "ev010000-0000-4000-8000-000000000001"
+                      eventId: "ee010000-0000-4000-8000-000000000001"
                       received: true
                       duplicate: false
                       action: booking_confirmed
@@ -3146,7 +3441,7 @@ paths:
                   summary: Duplicate eventId ignored idempotently
                   value:
                     data:
-                      eventId: "ev010000-0000-4000-8000-000000000001"
+                      eventId: "ee010000-0000-4000-8000-000000000001"
                       received: true
                       duplicate: true
                       action: ignored_duplicate
@@ -3155,13 +3450,20 @@ paths:
                   summary: Late payment.succeeded after hold deadline; auto-refund triggered
                   value:
                     data:
-                      eventId: "ev130000-0000-4000-8000-000000000013"
+                      eventId: "ee130000-0000-4000-8000-000000000013"
                       received: true
                       duplicate: false
                       action: expired_and_refund_triggered
                       processedAt: "2026-11-30T03:07:10.000Z"
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: Body failed validation. Returned only for requests whose signature and timestamp were already accepted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Invalid HMAC signature or stale timestamp (`WEBHOOK_SIGNATURE_INVALID`, `WEBHOOK_TIMESTAMP_EXPIRED`)
           headers:
@@ -3188,6 +3490,8 @@ paths:
                       message: Webhook timestamp is outside the allowed 5-minute window
                       details: []
                       requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -3205,18 +3509,25 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token (15-minute TTL) for authenticated Core API operations. Customers use it instead of `X-Booking-Token` for booking ownership.
+    RefreshCookieAuth:
+      type: apiKey
+      in: cookie
+      name: cinema_refresh
+      description: |
+        Opaque refresh token stored in an `HttpOnly`, `SameSite=Strict`, `Path=/auth` cookie. Set by `POST /auth/login` and `POST /auth/refresh`; never readable by JavaScript.
     ServiceApiKeyAuth:
       type: apiKey
       in: header
       name: X-Api-Key
-      description: Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`).
+      description: Local-development fallback. Server-to-server API key compared using timing-safe equality (`crypto.timingSafeEqual`). Prefer `ServiceTokenAuth`.
     ServiceTokenAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Ed25519 (`EdDSA`) service token signed by Core. Required claims: `iss`, `aud` (`payment-service`), `iat`, `exp`
-        (lifetime at most 60 seconds) and `scope` containing `payments:write`. Accepted instead of `X-Api-Key`.
+        Preferred. Ed25519 (`EdDSA`) service token signed by Core with a private key that never leaves Core.
+        Required claims: `iss`, `aud` (`payment-service`), `iat`, `exp` (lifetime at most 60 seconds) and `scope` containing `payments:write`.
+        Core also sets `sub` (`core-api`) and a unique `jti`. The Payment Service verifies it with the public key only.
 
   headers:
     XRequestId:
@@ -3281,6 +3592,48 @@ components:
         enum: [success, failed]
 
   responses:
+    AuthSession:
+      description: Signed in. The `cinema_refresh` cookie is set or rotated.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Set-Cookie:
+          description: "`cinema_refresh=<token>; Path=/auth; HttpOnly; SameSite=Strict` (plus `Secure` when `COOKIE_SECURE=true`)."
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                $ref: "#/components/schemas/AuthSession"
+          example:
+            data:
+              accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example.signature
+              expiresIn: 900
+              user:
+                id: "66666666-6666-4666-8666-666666666601"
+                email: an@example.test
+                fullName: Nguyễn Văn An
+                role: customer
+                status: active
+                emailVerified: true
+    InvalidOrigin:
+      description: The `Origin` header is not allowed for cookie-based session requests (`INVALID_ORIGIN`)
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INVALID_ORIGIN
+              message: Origin is not allowed for session requests
+              requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     BadRequest:
       description: Validation or query error (`VALIDATION_ERROR`, `INVALID_QUERY`)
       headers:
@@ -3330,7 +3683,7 @@ components:
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     InternalAuthError:
-      description: Missing or invalid internal service API key (`INVALID_API_KEY`)
+      description: Missing or invalid internal service credential (`INVALID_API_KEY`), either an API key or a service token
       headers:
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
@@ -3341,7 +3694,7 @@ components:
           example:
             error:
               code: INVALID_API_KEY
-              message: Invalid or missing X-Api-Key header
+              message: Invalid or missing service credential
               details: []
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
     PaymentForbidden:
@@ -3453,6 +3806,101 @@ components:
               requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
 
   schemas:
+    # ---------- Authentication ----------
+    PublicUser:
+      type: object
+      additionalProperties: false
+      required: [id, email, fullName, role, status, emailVerified]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          type: string
+          enum: [customer, staff, manager, admin]
+        status:
+          type: string
+          enum: [active, locked, disabled]
+        emailVerified:
+          type: boolean
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+          maxLength: 120
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          description: At most 72 UTF-8 bytes (bcrypt limit).
+          writeOnly: true
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 72
+          writeOnly: true
+
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+
+    AuthSession:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+          description: JWT (HS256). Keep in memory only.
+        expiresIn:
+          type: integer
+          description: Access token lifetime in seconds.
+          examples: [900]
+        user:
+          $ref: "#/components/schemas/PublicUser"
+
+    EmailVerificationRequest:
+      type: object
+      required: [email, url]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        url:
+          type: string
+          format: uri
+          maxLength: 4096
+          description: http(s) verification link that is placed in the email.
+
     # ---------- Common & Enums ----------
     ProfileUser:
       type: object
@@ -3567,6 +4015,10 @@ components:
         - TOKEN_INVALID
         - ACCOUNT_INACTIVE
         - EMAIL_NOT_VERIFIED
+        - EMAIL_ALREADY_EXISTS
+        - INVALID_CREDENTIALS
+        - INVALID_VERIFICATION_TOKEN
+        - REFRESH_TOKEN_REUSED
         - INVALID_ORIGIN
         - INVALID_API_KEY
         - WEBHOOK_SIGNATURE_INVALID

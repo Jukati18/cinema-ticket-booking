@@ -94,10 +94,16 @@ describe('Seat map and atomic seat holds (/api/v1/showtimes/:id/seats, /holds)',
           id: ID.auditorium(1),
           name: 'Phòng 01',
         },
-        rows: 3,
-        columns: 4,
+        rows: 7,
+        columns: 17,
       });
-      expect(res.body.data.seats).toHaveLength(10);
+      expect(res.body.data.seats).toHaveLength(64);
+      expect(res.body.data.seats.filter(seat => seat.rowLabel === 'A').map(seat => seat.columnPosition))
+        .toEqual([7, 8, 10, 11]);
+      expect(res.body.data.seats.every(seat =>
+        seat.columnPosition > 9 || seat.columnPosition + seat.capacity <= 9)).toBe(true);
+      expect(res.body.data.seats.every(seat =>
+        (seat.type === 'couple') === (seat.rowPosition === res.body.data.rows))).toBe(true);
 
       const a01 = res.body.data.seats.find((s) => s.label === 'A01');
       const c01 = res.body.data.seats.find((s) => s.label === 'C01');
@@ -316,11 +322,11 @@ describe('Seat map and atomic seat holds (/api/v1/showtimes/:id/seats, /holds)',
         .send({ seatIds: [seatByLabelSmall.get('A01').id] });
       expect(missingShowtime.status).toBe(404);
 
-      // 422 ORPHAN_SEAT_NOT_ALLOWED: holding B01 and B03 leaves B02 isolated in row B
+      // Holding B01 and B03 leaves B02 isolated in the large auditorium's left block.
       const orphanRes = await request(app)
-        .post(`/api/v1/showtimes/${showtimeSmallId}/holds`)
+        .post(`/api/v1/showtimes/${showtimeLargeId}/holds`)
         .send({
-          seatIds: [seatByLabelSmall.get('B01').id, seatByLabelSmall.get('B03').id],
+          seatIds: [seatByLabelLarge.get('B01').id, seatByLabelLarge.get('B03').id],
         });
       expect(orphanRes.status).toBe(422);
       expect(orphanRes.body.error.code).toBe('ORPHAN_SEAT_NOT_ALLOWED');

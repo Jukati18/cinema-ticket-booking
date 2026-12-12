@@ -18,6 +18,7 @@ function appWith(overrides = {}) {
     register: vi.fn().mockResolvedValue({ ...user, emailVerified: false }),
     login: vi.fn().mockResolvedValue({ accessToken: 'access-token', refreshToken: 'refresh-token', expiresIn: 900, user }),
     refresh: vi.fn().mockResolvedValue({ accessToken: 'new-access-token', refreshToken: 'next-refresh-token', expiresIn: 900, user }),
+    logout: vi.fn().mockResolvedValue(undefined),
     authenticateAccessToken: vi.fn().mockResolvedValue({ userId: user.id, role: user.role, cinemaId: null }),
     getProfile: vi.fn(),
     updateProfile: vi.fn(),
@@ -74,6 +75,15 @@ describe('authentication routes', () => {
     expect(cookie).toContain('SameSite=Strict');
     expect(cookie).toContain('Path=/auth');
     expect(cookie).not.toContain('Secure');
+  });
+
+  it('revokes the current refresh session and clears its cookie on logout', async () => {
+    const { app, authService } = appWith();
+    const response = await request(app).post('/auth/logout')
+      .set('Origin', 'http://localhost:5173').set('Cookie', 'cinema_refresh=session-token');
+    expect(response.status).toBe(204);
+    expect(authService.logout).toHaveBeenCalledWith('session-token');
+    expect(response.headers['set-cookie'][0]).toMatch(/^cinema_refresh=; Path=\/auth; Expires=/);
   });
 
   it('rotates a refresh cookie and rejects a missing cookie', async () => {

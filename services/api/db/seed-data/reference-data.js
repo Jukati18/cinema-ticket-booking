@@ -18,6 +18,8 @@ export const auditoriums = [
   { n: 6, cinema: 3, name: 'Phòng 02', layout: 'medium', formats: ['2D'] },
   { n: 7, cinema: 4, name: 'Phòng 01', layout: 'medium', formats: ['2D'] },
   { n: 8, cinema: 4, name: 'Phòng 02', layout: 'large', formats: ['3D', '2D'] },
+  { n: 9, cinema: 1, name: 'Phòng 03', layout: 'premiere', formats: ['2D', '3D'] },
+  { n: 10, cinema: 2, name: 'Phòng 03', layout: 'studio', formats: ['2D'] },
 ].map((a) => ({ ...a, id: ID.auditorium(a.n), cinema_id: ID.cinema(a.cinema) }));
 
 export const genres = [

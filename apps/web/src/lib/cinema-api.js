@@ -1,12 +1,17 @@
 import { ApiError, createRequester } from './http';
 import { mockTransport } from '../mocks/contract';
 import { bookingSession } from './booking-session';
+import { accountAccessToken, authenticatedRequest } from './account-api';
 import { bookingShowtime } from './booking-dto';
-export const isMock=import.meta.env.VITE_DATA_SOURCE!=='api';
+export const isMock=import.meta.env.MODE==='test' && !import.meta.env.PROD;
 const read=createRequester(isMock?mockTransport:undefined);
 const enc=encodeURIComponent;
 const query=params=>new URLSearchParams(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=='')).toString();
-const movieView=movie=>({...movie,ageRating:movie.ageClassification??movie.ageRating});
+const movieView=movie=>({
+ ...movie,
+ ageRating:movie.ageClassification??movie.ageRating,
+ genres:(movie.genres??[]).map(genre=>typeof genre==='string'?genre:genre.name),
+});
 const showView=s=>({...s,movie:movieView(s.movie),movieId:s.movie.id,cinemaId:s.cinema.id,cinemaName:s.cinema.name,roomId:s.auditorium.id,roomName:s.auditorium.name,startsAt:s.startTime});
 const comboView=c=>({...c,id:c.comboId||c.id,price:c.unitAmount??c.priceAmount,image:c.imageUrl});
 const terminal=new Map();
@@ -19,10 +24,19 @@ function bookingView(b){
   showtime,movie:showtime.movie,expiresAt:b.paymentDueAt,paymentMethod:draft.paymentMethod||b.demo?.paymentMethod||(b.payment?.method==='mock_wallet'?'momo':'card'),scenario:b.demo?.scenario||draft.scenario,
   discountAmount:b.demo?.discountAmount||0,promoCode:b.demo?.promoCode||'',subtotalAmount:b.demo?.subtotalAmount??b.totalAmount};
  if(view.paymentStatus==='failed')failedPayments.add(b.id);
- if(b.id&&['confirmed','cancelled','expired'].includes(view.status)){terminal.set(b.id,view);bookingSession.forget(b.id);}
+ if(b.id&&isMock&&['confirmed','cancelled','expired'].includes(view.status)){terminal.set(b.id,view);bookingSession.forget(b.id);}
  return view;
 }
-function auth(id){const token=bookingSession.token(id);if(!token)throw new ApiError('NOT_FOUND');return {'X-Booking-Token':token};}
+function owned(path,id,options={}){
+ const token=bookingSession.token(id);
+ if(token)return read(path,{...options,headers:{...options.headers,'X-Booking-Token':token}});
+ if(isMock)throw new ApiError('NOT_FOUND');
+ return authenticatedRequest(read,path,options);
+}
+async function asVisitor(path,options){
+ if(isMock||!await accountAccessToken({optional:true}))return read(path,options);
+ return authenticatedRequest(read,path,options);
+}
 async function page(path,params,signal){return read(`${path}?${query(params)}`,{signal});}
 async function all(path,params={},signal){
  const first=await page(path,{...params,page:1,pageSize:100},signal);
@@ -39,8 +53,8 @@ export const cinemaApi={
  async getCombos(){return (await all('/combos')).map(comboView);},
  async getShowtimes(movieId,signal){return (await all('/showtimes',movieId?{movieId}:{},signal)).map(showView);},
  async getShowtime(id){const view=showView((await read(`/showtimes/${enc(id)}`)).data);showsById.set(id,view);return view;},
- async getSeats(id){
-  const {data}=await read(`/showtimes/${enc(id)}/seats`);
+ async getSeats(id,signal){
+  const {data}=await asVisitor(`/showtimes/${enc(id)}/seats`,{signal});
   const seats=data.seats.map(s=>({...s,id:s.label,row:s.rowLabel,number:s.seatNumber,apiId:s.id,status:s.status==='booked'?'sold':s.status,price:s.priceAmount}));
   seatMaps.set(id,seats);
   return {...data,seats};
@@ -49,8 +63,8 @@ export const cinemaApi={
   const map=seatMaps.get(showtimeId)||[];
   const ids=seatIds.map(id=>map.find(s=>s.id===id)?.apiId);if(!ids.length||ids.some(id=>!id))throw new ApiError('INVALID_SEATS');
   const showtime=await cinemaApi.getShowtime(showtimeId);
-  const menu=await cinemaApi.getCombos(showtime.cinemaId);
-  const {data}=await read(`/showtimes/${enc(showtimeId)}/holds`,{method:'POST',headers:isMock?{'X-Demo-Scenario':scenario}:{},body:JSON.stringify({seatIds:ids})});
+  const menu=comboItems.length?await cinemaApi.getCombos(showtime.cinemaId):[];
+  const {data}=await asVisitor(`/showtimes/${enc(showtimeId)}/holds`,{method:'POST',headers:isMock?{'X-Demo-Scenario':scenario}:{},body:JSON.stringify({seatIds:ids})});
   const hold={id:data.id,showtimeId,showtime,seatIds:data.seats.map(s=>s.label),seats:data.seats,seatAmount:data.seatsAmount,expiresAt:data.expiresAt,comboItems,combos:[],promoCode,totalAmount:data.seatsAmount,subtotalAmount:data.seatsAmount,discountAmount:0};
   bookingSession.rememberHold(hold,data.bookingToken);
   hold.combos=comboItems.map(line=>({...menu.find(c=>c.id===line.comboId),quantity:line.quantity}));
@@ -65,10 +79,10 @@ export const cinemaApi={
    bookingSession.forget(id);
    throw new ApiError('HOLD_EXPIRED');
   }
-  if(!bookingSession.token(id))throw new ApiError('HOLD_EXPIRED');
+  if(!bookingSession.token(id)&&(isMock||!await accountAccessToken({optional:true})))throw new ApiError('HOLD_EXPIRED');
   let data;
   try {
-   ({data}=await read(`/holds/${enc(id)}`,{headers:auth(id)}));
+   ({data}=await owned(`/holds/${enc(id)}`,id));
   } catch(error) {
    if(error.code==='HOLD_EXPIRED'||error.status===404)bookingSession.forget(id);
    throw error;
@@ -89,19 +103,19 @@ export const cinemaApi={
   return {...restored};
  },
  async updateHoldPromo(id,promoCode){const hold=await cinemaApi.getHold(id);if(!isMock||promoCode&&promoCode!=='GIAM20K')throw new ApiError('INVALID_PROMO');hold.discountAmount=promoCode?Math.min(20000,hold.subtotalAmount):0;hold.promoCode=promoCode;hold.totalAmount=hold.subtotalAmount-hold.discountAmount;bookingSession.saveHold(hold);return hold;},
- async releaseHold(id){if(bookingSession.token(id))await read(`/holds/${enc(id)}`,{method:'DELETE',headers:auth(id)});bookingSession.forget(id);},
+ async releaseHold(id){if(!isMock||bookingSession.token(id))await owned(`/holds/${enc(id)}`,id,{method:'DELETE'});bookingSession.forget(id);},
  async createBooking({holdId,contact,paymentMethod,scenario}){
   const hold=await cinemaApi.getHold(holdId);
-  const {data}=await read('/bookings',{method:'POST',headers:{...auth(holdId),'Idempotency-Key':bookingSession.bookingKey(holdId),...(isMock?{'X-Demo-Scenario':scenario,'X-Demo-Promo':hold.promoCode}:{})},body:JSON.stringify({holdId,contact,combos:hold.comboItems||[]})});
-  bookingSession.linkBooking(holdId,data.id);bookingSession.draft(data.id,{paymentMethod,scenario,showtime:hold.showtime});return bookingView(data);
+  const {data}=await owned('/bookings',holdId,{method:'POST',headers:{'Idempotency-Key':bookingSession.bookingKey(holdId),...(isMock?{'X-Demo-Scenario':scenario,'X-Demo-Promo':hold.promoCode}:{})},body:JSON.stringify({holdId,contact,combos:hold.comboItems||[]})});
+  bookingSession.linkBooking(holdId,data.id,{persist:!isMock});bookingSession.draft(data.id,{paymentMethod,scenario,showtime:hold.showtime});return bookingView(data);
  },
  async startPayment(id,method,{retry=false}={}){
   const apiMethod=['card','napas'].includes(method)?'mock_card':'mock_wallet';
   if(retry&&failedPayments.has(id)){bookingSession.retryPayment(id);failedPayments.delete(id);}
-  return (await read(`/bookings/${enc(id)}/payments`,{method:'POST',headers:{...auth(id),'Idempotency-Key':bookingSession.paymentKey(id)},body:JSON.stringify({method:apiMethod})})).data;
+  return (await owned(`/bookings/${enc(id)}/payments`,id,{method:'POST',headers:{'Idempotency-Key':bookingSession.paymentKey(id)},body:JSON.stringify({method:apiMethod})})).data;
  },
- async getBooking(id,signal){if(terminal.has(id))return terminal.get(id);return bookingView((await read(`/bookings/${enc(id)}`,{headers:auth(id),signal})).data);},
- async completePayment(id,succeeded){if(!isMock)throw new ApiError('FORBIDDEN');return (await read(`/demo/bookings/${enc(id)}/outcome`,{method:'POST',headers:auth(id),body:JSON.stringify({succeeded})})).data;},
+ async getBooking(id,signal){if(terminal.has(id))return terminal.get(id);return bookingView((await owned(`/bookings/${enc(id)}`,id,{signal})).data);},
+ async completePayment(id,succeeded){if(!isMock)throw new ApiError('FORBIDDEN');return (await owned(`/demo/bookings/${enc(id)}/outcome`,id,{method:'POST',body:JSON.stringify({succeeded})})).data;},
  async cancelGuestBooking({reference,email},key){
   const {data}=await read('/bookings/cancellation',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({bookingCode:reference,email})});
   return data;

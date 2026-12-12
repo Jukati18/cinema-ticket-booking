@@ -20,6 +20,7 @@ import { createBookingsRouter } from './routes/bookings.routes.js';
 import { createBookingHistoryRouter } from './routes/booking-history.routes.js';
 import { createCatalogRouter } from './routes/catalog.routes.js';
 import { createCheckInRouter } from './routes/check-in.routes.js';
+import { createDocsRouter } from './routes/docs.routes.js';
 import healthRouter from './routes/health.routes.js';
 import { createHoldsRouter } from './routes/holds.routes.js';
 import { createPricingRouter } from './routes/pricing.routes.js';
@@ -43,7 +44,6 @@ export function createApp(options = {}) {
   const app = express();
   const database = options.db ?? db;
   const appLogger = options.logger ?? logger;
-  const authService = options.authService ?? new AuthService(new AuthRepository(database));
   const catalogService = options.catalogService ?? new CatalogService(new CatalogRepository(database));
   const checkInService = options.checkInService ??
     new CheckInService(new CheckInRepository(database), options.checkInNow);
@@ -57,6 +57,11 @@ export function createApp(options = {}) {
     createPaymentClient({
       baseUrl: env.PAYMENT_SERVICE_URL,
       apiKey: env.PAYMENT_API_KEY,
+      serviceToken: {
+        privateKeyPem: env.SERVICE_TOKEN_PRIVATE_KEY,
+        issuer: env.SERVICE_TOKEN_ISSUER,
+        audience: env.SERVICE_TOKEN_AUDIENCE,
+      },
     });
   const notificationClient =
     options.notificationClient ??
@@ -69,10 +74,10 @@ export function createApp(options = {}) {
     options.bookingsService ??
     new BookingsService(new BookingsRepository(database), {
       paymentClient,
-      notificationClient,
       webhookSecret: options.webhookSecret ?? env.WEBHOOK_SECRET,
       logger: appLogger,
     });
+  const authService = options.authService ?? new AuthService(new AuthRepository(database), { notificationClient });
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -107,6 +112,7 @@ export function createApp(options = {}) {
   app.use(cookieParser());
 
   app.use('/health', healthRouter);
+  app.use('/docs', createDocsRouter());
   app.use(options.globalLimiter ?? globalRateLimit());
   app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
   app.use('/me', createProfileRouter(authService));

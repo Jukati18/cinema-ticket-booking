@@ -11,9 +11,11 @@ npm ci --prefix apps/web
 npm run dev --prefix apps/web
 ```
 
-Mở http://localhost:5173/movies. Mặc định dùng mock; không cần PostgreSQL hoặc backend. /admin/movies là trang demo Admin của nhóm, không thuộc phạm vi thay đổi UI khách hàng này.
+Mở http://localhost:5173/movies. Frontend dùng API thật. Khởi động các dịch vụ backend và PostgreSQL bằng Docker Compose.
 
-Vite đọc biến môi trường từ root .env. Đặt VITE_DATA_SOURCE=mock hoặc api và VITE_API_URL=http://localhost:3001, rồi khởi động lại Vite. Base URL tự thêm /api/v1 đúng một lần. Chế độ api dùng fetch thật; backend hiện chưa được triển khai đầy đủ và chưa có OpenAPI v1 trong main để kiểm tra tương thích toàn hệ thống. Không đưa bí mật vào VITE_*.
+Vite đọc biến môi trường từ file `.env` ở root. Đặt `VITE_API_URL=http://localhost:3001` để chạy với backend. Mở frontend qua `http://localhost:5173` hoặc cấu hình `AUTH_ALLOWED_ORIGINS` trên API cho đúng origin của frontend. Dùng cùng hostname cho cả frontend và API để cookie refresh hoạt động. Các route đăng ký, đăng nhập, refresh và hồ sơ dùng `/auth/*` và `/me`. Danh mục, giữ ghế và lịch sử dùng `/api/v1`.
+
+Bộ kiểm thử dùng dữ liệu giả lập cho danh mục và đặt vé. Lịch sử ở chế độ API cần endpoint `GET /api/v1/me/bookings` từ SCRUM-39. Đăng ký có thể chuyển sang màn hình chờ xác thực ngay khi server tiếp nhận, còn bước hoàn tất xác thực cần endpoint xác thực email. Luồng đặt vé hoàn chỉnh ở chế độ API cần các endpoint combo, booking, thanh toán, tra cứu và hủy vé của backend.
 
 ## SCRUM-33
 
@@ -50,7 +52,7 @@ Tra cứu POST /bookings/lookup dùng bookingCode + email, trả snapshot đã c
 | src/components/ShowtimeSchedule.jsx | Bộ lọc và phân trang lịch chiếu |
 | src/features/booking/use-booking-status.js | Polling có giới hạn, kiểm tra lại thủ công |
 
-## Hợp đồng API và chế độ demo
+## Hợp đồng API và dữ liệu kiểm thử
 
 Frontend dùng conventions v1.0 và OpenAPI Guest Booking trên main làm mốc tích hợp.
 
@@ -60,7 +62,8 @@ Frontend dùng conventions v1.0 và OpenAPI Guest Booking trên main làm mốc 
 - DELETE /holds/{id} giải phóng lượt giữ đang hoạt động.
 - Thanh toán gửi mock_card hoặc mock_wallet. Mã GIAM20K và endpoint /demo/... dành cho chế độ mock.
 - Kết quả đặt vé tạo QR từ qrToken của từng vé. Tra cứu công khai hiển thị snapshot đã che thông tin và hỗ trợ yêu cầu hủy khi canCancel là true.
-- Xác minh tích hợp API thật khi backend có các endpoint nghiệp vụ tương ứng. Hoàn tiền trong mock là trạng thái giả lập.
+- Trong chế độ API, dịch vụ thanh toán mô phỏng xử lý giao dịch và gửi webhook về API. Frontend đọc kết quả từ API đặt vé. Token của khách vãng lai được giữ theo tab để tải lại trang kết quả trong thời hạn backend cho phép.
+- Bản API hiện hỗ trợ đăng ký, đăng nhập, refresh phiên, hồ sơ và lịch sử vé. Bước xác thực email cần endpoint từ dịch vụ Auth.
 
 ## Kiểm tra
 

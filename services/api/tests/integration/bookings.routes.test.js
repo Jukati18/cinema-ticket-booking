@@ -3,6 +3,7 @@ import knex from 'knex';
 import pino from 'pino';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { EmailDeliveryRepository } from '../../src/repositories/email-delivery.repository.js';
 import knexfile from '../../knexfile.js';
 import { ID } from '../../db/seed-data/ids.js';
 import { createApp } from '../../src/app.js';
@@ -48,7 +49,7 @@ describe('Bookings, payment initiation, and HMAC webhooks (/api/v1/bookings, /ap
     };
 
     notificationClient = {
-      sendBookingConfirmation: vi.fn(async () => {}),
+      sendBookingConfirmation: vi.fn(async () => ({ status: 'accepted', messageId: 'booking-confirmation-test' })),
     };
 
     app = createApp({
@@ -236,7 +237,9 @@ describe('Bookings, payment initiation, and HMAC webhooks (/api/v1/bookings, /ap
       duplicate: false,
       action: 'booking_confirmed',
     });
-    expect(notificationClient.sendBookingConfirmation).toHaveBeenCalledTimes(1);
+    expect(notificationClient.sendBookingConfirmation).not.toHaveBeenCalled();
+    expect(await testDb('email_deliveries').where({ booking_id: bookingId }).first())
+      .toMatchObject({ status: 'pending', attempts: 0 });
 
     // Duplicate webhook eventId -> 200 duplicate: true, ignored_duplicate
     const whDup = await request(app)
@@ -263,6 +266,23 @@ describe('Bookings, payment initiation, and HMAC webhooks (/api/v1/bookings, /ap
     expect(pollRes.body.data.tickets).toHaveLength(2);
     expect(pollRes.body.data.tickets.map((t) => t.seatLabel)).toEqual(['B01', 'B02']);
     expect(pollRes.body.data.tickets[0].qrToken).toMatch(/^tk_/);
+
+    const repository = new EmailDeliveryRepository(testDb);
+    expect(await repository.getBookingConfirmation(bookingId)).toMatchObject({
+      bookingCode: pollRes.body.data.bookingCode,
+      seatLabels: ['B01', 'B02'],
+      tickets: pollRes.body.data.tickets.map(({ seatLabel, qrToken }) => ({ seatLabel, qrToken })),
+    });
+
+    const newerEvent = signWebhookPayload({ ...webhookPayload, eventId: randomUUID() });
+    const repeatedPayment = await request(app).post('/api/v1/internal/webhooks/payments')
+      .set('Content-Type', 'application/json')
+      .set('X-Webhook-Timestamp', newerEvent.timestamp)
+      .set('X-Webhook-Signature', newerEvent.signature)
+      .send(newerEvent.rawBody);
+    expect(repeatedPayment.status).toBe(200);
+    expect(await testDb('bookings').where({ id: bookingId }).first()).toMatchObject({ status: 'confirmed' });
+    expect(await testDb('email_deliveries').where({ booking_id: bookingId })).toHaveLength(1);
 
     // Initiating payment on already confirmed booking -> 409 BOOKING_ALREADY_PAID
     const payAfterConfirm = await request(app)
@@ -399,6 +419,15 @@ describe('Bookings, payment initiation, and HMAC webhooks (/api/v1/bookings, /ap
     expect(staleRes.status).toBe(401);
     expect(staleRes.body.error.code).toBe('WEBHOOK_TIMESTAMP_EXPIRED');
 
+    const failure = signWebhookPayload(sampleEvent);
+    const failedPayment = await request(app).post('/api/v1/internal/webhooks/payments')
+      .set('Content-Type', 'application/json')
+      .set('X-Webhook-Timestamp', failure.timestamp)
+      .set('X-Webhook-Signature', failure.signature)
+      .send(failure.rawBody);
+    expect(failedPayment.body.data.action).toBe('payment_failed_recorded');
+    expect(await testDb('email_deliveries').where({ booking_id: bookingId }).first()).toBeUndefined();
+
     // Simulate late payment.succeeded after payment_due_at has passed
     paymentClient.createRefund.mockClear();
     const pastDue = new Date(Date.now() - 60_000);
@@ -424,6 +453,7 @@ describe('Bookings, payment initiation, and HMAC webhooks (/api/v1/bookings, /ap
 
     expect(lateRes.status).toBe(200);
     expect(lateRes.body.data.action).toBe('expired_and_refund_triggered');
+    expect(await testDb('email_deliveries').where({ booking_id: bookingId }).first()).toBeUndefined();
     expect(paymentClient.createRefund).toHaveBeenCalledTimes(1);
     expect(paymentClient.createRefund.mock.calls[0][0]).toMatchObject({
       bookingId,
