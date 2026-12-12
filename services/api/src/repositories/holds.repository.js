@@ -144,12 +144,26 @@ export class HoldsRepository {
       });
   }
 
-  async insertHold({ showtimeId, userId, tokenHash, createdAt, expiresAt }, conn) {
+  async countActiveHoldsForIp(clientIp, now, { excludeHoldId = null } = {}, conn = this.db) {
+    if (!clientIp) return 0;
+    const qb = conn('seat_holds')
+      .where('client_ip', clientIp)
+      .andWhere('status', 'active')
+      .andWhere('expires_at', '>', now);
+    if (excludeHoldId) {
+      qb.andWhereNot('id', excludeHoldId);
+    }
+    const [{ count }] = await qb.count({ count: '*' });
+    return Number(count);
+  }
+
+  async insertHold({ showtimeId, userId, tokenHash, clientIp = null, createdAt, expiresAt }, conn) {
     const [hold] = await conn('seat_holds')
       .insert({
         showtime_id: showtimeId,
         user_id: userId ?? null,
         hold_token_hash: tokenHash,
+        client_ip: clientIp,
         status: 'active',
         created_at: createdAt,
         expires_at: expiresAt,

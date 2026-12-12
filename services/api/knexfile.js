@@ -17,12 +17,18 @@ const connection = process.env.DATABASE_URL || {
   database: process.env.POSTGRES_DB || 'cinema_core',
 };
 
+const parsedTimeout = Number(process.env.DB_STATEMENT_TIMEOUT_MS ?? 5000);
+const statementTimeoutMs = Number.isInteger(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 5000;
+
 const base = {
   client: 'pg',
   connection,
   pool: {
     min: 0,
     max: Number(process.env.DB_POOL_MAX || 10),
+    afterCreate(conn, done) {
+      conn.query(`SET statement_timeout = ${statementTimeoutMs}`, (err) => done(err, conn));
+    },
   },
   migrations: {
     directory: path.join(__dirname, 'db', 'migrations'),
