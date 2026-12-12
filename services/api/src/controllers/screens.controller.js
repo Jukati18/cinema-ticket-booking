@@ -3,15 +3,23 @@ import {
   ensureValidScreenParam,
   parseListScreensQuery,
   updateScreenSchema,
+  updateScreenSeatsSchema,
 } from '../schemas/screens.schema.js';
 import { parseBody } from '../utils/query.js';
+
+function isAdminOrManager(req) {
+  return ['admin', 'manager'].includes(req.auth?.role);
+}
 
 export function createScreensController(screensService) {
   return {
     listScreens: async (req, res, next) => {
       try {
         const query = parseListScreensQuery(req.query);
-        const payload = await screensService.listScreens(query);
+        const payload = await screensService.listScreens({
+          ...query,
+          includeInactive: query.includeInactive && isAdminOrManager(req),
+        });
         res.json(payload);
       } catch (error) {
         next(error);
@@ -21,7 +29,9 @@ export function createScreensController(screensService) {
     getScreenById: async (req, res, next) => {
       try {
         const screenId = ensureValidScreenParam(req.params.screenId);
-        const payload = await screensService.getScreenById(screenId);
+        const payload = await screensService.getScreenById(screenId, {
+          includeInactive: isAdminOrManager(req),
+        });
         res.json(payload);
       } catch (error) {
         next(error);
@@ -43,6 +53,17 @@ export function createScreensController(screensService) {
         const screenId = ensureValidScreenParam(req.params.screenId);
         const body = parseBody(updateScreenSchema, req.body);
         const payload = await screensService.updateScreen(screenId, body);
+        res.json(payload);
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    updateScreenSeats: async (req, res, next) => {
+      try {
+        const screenId = ensureValidScreenParam(req.params.screenId);
+        const body = parseBody(updateScreenSeatsSchema, req.body);
+        const payload = await screensService.updateScreenSeats(screenId, body);
         res.json(payload);
       } catch (error) {
         next(error);

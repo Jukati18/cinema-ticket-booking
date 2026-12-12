@@ -8,12 +8,19 @@ import {
 } from '../schemas/pricing.schema.js';
 import { parseBody, parseUuidParam } from '../utils/query.js';
 
+function isAdminOrManager(req) {
+  return ['admin', 'manager'].includes(req.auth?.role);
+}
+
 export function createPricingController(pricingService) {
   return {
     listCombos: async (req, res, next) => {
       try {
         const query = parseListCombosQuery(req.query);
-        const payload = await pricingService.listCombos(query);
+        const payload = await pricingService.listCombos({
+          ...query,
+          includeInactive: query.includeInactive && isAdminOrManager(req),
+        });
         res.json(payload);
       } catch (error) {
         next(error);
@@ -23,7 +30,9 @@ export function createPricingController(pricingService) {
     getComboById: async (req, res, next) => {
       try {
         const comboId = parseUuidParam(req.params.comboId, 'comboId');
-        const payload = await pricingService.getComboById(comboId);
+        const payload = await pricingService.getComboById(comboId, {
+          includeInactive: isAdminOrManager(req),
+        });
         res.json(payload);
       } catch (error) {
         next(error);

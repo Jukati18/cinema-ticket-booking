@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ApiError } from '../utils/api-error.js';
-import { assertKnownQueryKeys, parsePagination } from '../utils/query.js';
+import { assertKnownQueryKeys, parseBooleanQuery, parsePagination } from '../utils/query.js';
 
 const MOVIE_FORMATS = ['2D', '3D', 'IMAX'];
 const SEAT_TYPES = ['standard', 'vip', 'couple'];
@@ -68,8 +68,11 @@ export const updateTicketPriceSchema = z
   });
 
 export function parseListCombosQuery(query = {}) {
-  assertKnownQueryKeys(query, ['page', 'pageSize']);
-  return parsePagination(query);
+  assertKnownQueryKeys(query, ['includeInactive', 'page', 'pageSize']);
+  return {
+    ...parsePagination(query),
+    includeInactive: parseBooleanQuery(query.includeInactive, 'includeInactive'),
+  };
 }
 
 export function parseListTicketPricesQuery(query = {}) {
@@ -98,16 +101,7 @@ export function parseListTicketPricesQuery(query = {}) {
     seatType = raw;
   }
 
-  let includeInactive = false;
-  if (query.includeInactive !== undefined) {
-    const raw = String(query.includeInactive);
-    if (raw !== 'true' && raw !== 'false') {
-      throw new ApiError(400, 'INVALID_QUERY', 'Invalid includeInactive parameter', [
-        { field: 'includeInactive', code: 'invalid_boolean', message: 'includeInactive must be true or false' },
-      ]);
-    }
-    includeInactive = raw === 'true';
-  }
+  const includeInactive = parseBooleanQuery(query.includeInactive, 'includeInactive');
 
   return {
     ...pagination,

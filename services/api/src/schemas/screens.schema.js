@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ApiError } from '../utils/api-error.js';
-import { assertKnownQueryKeys, parsePagination, parseUuidParam } from '../utils/query.js';
+import { assertKnownQueryKeys, parseBooleanQuery, parsePagination, parseUuidParam } from '../utils/query.js';
 
 const screenSeatInputSchema = z
   .object({
@@ -59,11 +59,42 @@ export const updateScreenSchema = z
     message: 'At least one screen field must be provided',
   });
 
+const updateSeatItemSchema = z
+  .object({
+    id: z.uuid(),
+    type: z.enum(['standard', 'vip', 'couple']).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((val) => val.type !== undefined || val.isActive !== undefined, {
+    message: 'At least one of type or isActive must be provided for each seat',
+  });
+
+export const updateScreenSeatsSchema = z
+  .object({
+    seats: z.array(updateSeatItemSchema).min(1).max(500),
+  })
+  .strict()
+  .superRefine((data, ctx) => {
+    const seen = new Set();
+    data.seats.forEach((seat, idx) => {
+      if (seen.has(seat.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['seats', idx, 'id'],
+          message: `Duplicate seat id ${seat.id}`,
+        });
+      }
+      seen.add(seat.id);
+    });
+  });
+
 export function parseListScreensQuery(query = {}) {
-  assertKnownQueryKeys(query, ['cinemaId', 'page', 'pageSize']);
+  assertKnownQueryKeys(query, ['cinemaId', 'includeInactive', 'page', 'pageSize']);
   const pagination = parsePagination(query);
   const cinemaId = query.cinemaId !== undefined ? parseUuidParam(String(query.cinemaId), 'cinemaId') : undefined;
-  return { ...pagination, cinemaId };
+  const includeInactive = parseBooleanQuery(query.includeInactive, 'includeInactive');
+  return { ...pagination, cinemaId, includeInactive };
 }
 
 export function ensureValidScreenParam(rawId) {

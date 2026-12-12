@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ApiError } from '../utils/api-error.js';
-import { assertKnownQueryKeys, parsePagination, parseSort } from '../utils/query.js';
+import { assertKnownQueryKeys, parseBooleanQuery, parsePagination, parseSort } from '../utils/query.js';
 
 const MOVIE_RELEASE_STATUSES = new Set(['now_showing', 'coming_soon']);
 const MOVIE_SORT_ALLOW_LIST = {
@@ -67,14 +67,35 @@ export const updateMovieSchema = z
     message: 'At least one movie field must be provided',
   });
 
-export function parseListCinemasQuery(query = {}) {
+export const createGenreSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
+export const updateGenreSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
+export function parseListGenresQuery(query = {}) {
   assertKnownQueryKeys(query, ['page', 'pageSize']);
   return parsePagination(query);
 }
 
+export function parseListCinemasQuery(query = {}) {
+  assertKnownQueryKeys(query, ['includeInactive', 'page', 'pageSize']);
+  return {
+    ...parsePagination(query),
+    includeInactive: parseBooleanQuery(query.includeInactive, 'includeInactive'),
+  };
+}
+
 export function parseListMoviesQuery(query = {}) {
-  assertKnownQueryKeys(query, ['q', 'releaseStatus', 'sort', 'page', 'pageSize']);
+  assertKnownQueryKeys(query, ['q', 'releaseStatus', 'includeInactive', 'sort', 'page', 'pageSize']);
   const pagination = parsePagination(query);
+  const includeInactive = parseBooleanQuery(query.includeInactive, 'includeInactive');
 
   let q;
   if (query.q !== undefined) {
@@ -112,6 +133,7 @@ export function parseListMoviesQuery(query = {}) {
     ...pagination,
     q,
     releaseStatus,
+    includeInactive,
     sort,
   };
 }

@@ -3,13 +3,14 @@ export class ScreensRepository {
     this.db = db;
   }
 
-  async listActiveScreens({ cinemaId, offset, pageSize }) {
-    const baseQuery = this.db('auditoriums as a')
-      .join('cinemas as c', 'c.id', 'a.cinema_id')
-      .where({
+  async listScreens({ cinemaId, includeInactive = false, offset, pageSize }) {
+    const baseQuery = this.db('auditoriums as a').join('cinemas as c', 'c.id', 'a.cinema_id');
+    if (!includeInactive) {
+      baseQuery.where({
         'a.is_active': true,
         'c.is_active': true,
       });
+    }
 
     if (cinemaId) {
       baseQuery.andWhere('a.cinema_id', cinemaId);
@@ -128,6 +129,52 @@ export class ScreensRepository {
 
     await this.db('auditoriums').where({ id: screenId }).update(patch);
     return this.findScreenById(screenId);
+  }
+
+  transaction(callback) {
+    return this.db.transaction(callback);
+  }
+
+  async lockSeatsByIds(screenId, seatIds, conn) {
+    return conn('seats')
+      .where({ auditorium_id: screenId })
+      .whereIn('id', seatIds)
+      .select('id', 'seat_type', 'is_active')
+      .forUpdate();
+  }
+
+  async findSeatIdsWithActiveReservations(screenId, seatIds, conn) {
+    if (seatIds.length === 0) return [];
+    const rows = await conn('showtime_seats as ss')
+      .join('showtimes as st', 'st.id', 'ss.showtime_id')
+      .leftJoin('seat_holds as sh', 'sh.id', 'ss.current_hold_id')
+      .where('st.auditorium_id', screenId)
+      .whereIn('ss.seat_id', seatIds)
+      .whereNot('st.status', 'completed')
+      .andWhere((qb) => {
+        qb.where('ss.status', 'booked').orWhere((heldQb) => {
+          heldQb
+            .where('ss.status', 'held')
+            .andWhere('sh.status', 'active')
+            .andWhere('sh.expires_at', '>', conn.fn.now());
+        });
+      })
+      .distinct('ss.seat_id');
+
+    return rows.map((r) => r.seat_id);
+  }
+
+  async applySeatUpdates(screenId, updates, conn) {
+    for (const item of updates) {
+      await conn('seats')
+        .where({ id: item.id, auditorium_id: screenId })
+        .update({
+          seat_type: item.type,
+          capacity: item.type === 'couple' ? 2 : 1,
+          is_active: item.isActive,
+          updated_at: conn.fn.now(),
+        });
+    }
   }
 
   async countShowtimesForScreen(screenId) {

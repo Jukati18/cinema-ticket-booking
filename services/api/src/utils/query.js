@@ -145,6 +145,17 @@ export function escapeLikePattern(input) {
   return input.replace(/[\\%_]/g, '\\$&');
 }
 
+export function parseBooleanQuery(value, fieldName) {
+  if (value === undefined) return false;
+  const raw = String(value);
+  if (raw !== 'true' && raw !== 'false') {
+    throw new ApiError(400, 'INVALID_QUERY', `Invalid ${fieldName} parameter`, [
+      { field: fieldName, code: 'invalid_boolean', message: `${fieldName} must be true or false` },
+    ]);
+  }
+  return raw === 'true';
+}
+
 export function parseBody(schema, body) {
   const result = schema.safeParse(body);
   if (result.success) return result.data;
