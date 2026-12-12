@@ -32,12 +32,57 @@ export function maskPhone(phone) {
   return `${str.slice(0, 3)}${'*'.repeat(str.length - 6)}${str.slice(-3)}`;
 }
 
-function isBookingCancellable({ bookingStatus, showtimeStatus, showtimeStartsAt, tickets }, now = new Date()) {
+export function isBookingCancellable({ bookingStatus, showtimeStatus, showtimeStartsAt, tickets }, now = new Date()) {
   if (bookingStatus !== 'confirmed') return false;
   if (showtimeStatus !== 'on_sale') return false;
   if ((tickets ?? []).some((t) => t.status === 'used')) return false;
   const cutoffMs = new Date(showtimeStartsAt).getTime() - CANCELLATION_CUTOFF_MINUTES * 60_000;
   return now.getTime() <= cutoffMs;
+}
+
+export function buildComboLines(requestedCombos, comboRows) {
+  const comboMap = new Map(comboRows.map((c) => [c.id, c]));
+
+  return requestedCombos.map((item, idx) => {
+    const dbCombo = comboMap.get(item.comboId);
+    if (!dbCombo || !dbCombo.is_active) {
+      throw new ApiError(422, 'COMBO_NOT_AVAILABLE', 'One or more selected combos are no longer offered', [
+        {
+          field: `combos[${idx}].comboId`,
+          code: 'combo_inactive',
+          message: 'Combo is inactive or does not exist',
+        },
+      ]);
+    }
+    return {
+      comboId: dbCombo.id,
+      quantity: item.quantity,
+      unitPrice: Number(dbCombo.price),
+    };
+  });
+}
+
+export function calculateBookingTotals({ seatLines, comboLines = [], expectedTotalAmount }) {
+  const seatsAmount = seatLines.reduce((sum, s) => sum + Number(s.unitPrice), 0);
+  const combosAmount = comboLines.reduce((sum, c) => sum + Number(c.unitPrice) * Number(c.quantity), 0);
+  const totalAmount = seatsAmount + combosAmount;
+
+  if (expectedTotalAmount !== undefined && expectedTotalAmount !== totalAmount) {
+    throw new ApiError(
+      409,
+      'PRICE_CHANGED',
+      'Ticket or combo prices changed since seat selection; review updated total',
+      [
+        {
+          field: 'expectedTotalAmount',
+          code: 'price_changed',
+          message: `Updated totalAmount is ${totalAmount}`,
+        },
+      ],
+    );
+  }
+
+  return { seatsAmount, combosAmount, totalAmount };
 }
 
 function toIsoString(value) {
@@ -294,44 +339,12 @@ export class BookingsService {
 
       const comboIds = input.combos.map((c) => c.comboId);
       const comboRows = await this.bookingsRepository.findCombosByIds(comboIds, trx);
-      const comboMap = new Map(comboRows.map((c) => [c.id, c]));
-
-      const comboLines = input.combos.map((item, idx) => {
-        const dbCombo = comboMap.get(item.comboId);
-        if (!dbCombo || !dbCombo.is_active) {
-          throw new ApiError(422, 'COMBO_NOT_AVAILABLE', 'One or more selected combos are no longer offered', [
-            {
-              field: `combos[${idx}].comboId`,
-              code: 'combo_inactive',
-              message: 'Combo is inactive or does not exist',
-            },
-          ]);
-        }
-        return {
-          comboId: dbCombo.id,
-          quantity: item.quantity,
-          unitPrice: Number(dbCombo.price),
-        };
+      const comboLines = buildComboLines(input.combos, comboRows);
+      const { seatsAmount, combosAmount, totalAmount } = calculateBookingTotals({
+        seatLines,
+        comboLines,
+        expectedTotalAmount: input.expectedTotalAmount,
       });
-
-      const seatsAmount = seatLines.reduce((sum, s) => sum + s.unitPrice, 0);
-      const combosAmount = comboLines.reduce((sum, c) => sum + c.unitPrice * c.quantity, 0);
-      const totalAmount = seatsAmount + combosAmount;
-
-      if (input.expectedTotalAmount !== undefined && input.expectedTotalAmount !== totalAmount) {
-        throw new ApiError(
-          409,
-          'PRICE_CHANGED',
-          'Ticket or combo prices changed since seat selection; review updated total',
-          [
-            {
-              field: 'expectedTotalAmount',
-              code: 'price_changed',
-              message: `Updated totalAmount is ${totalAmount}`,
-            },
-          ],
-        );
-      }
 
       let bookingId;
       for (let attempt = 0; attempt < 5; attempt++) {
