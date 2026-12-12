@@ -19,7 +19,7 @@ function toIsoString(value) {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-function effectiveSeatStatus(row, now) {
+export function effectiveSeatStatus(row, now) {
   if (row.ss_status === 'booked') return 'booked';
   if (
     row.ss_status === 'held' &&
@@ -33,13 +33,13 @@ function effectiveSeatStatus(row, now) {
   return 'available';
 }
 
-function assertShowtimeOnSale(showtime, now) {
+export function assertShowtimeOnSale(showtime, now) {
   if (showtime.status !== 'on_sale' || now.getTime() >= new Date(showtime.starts_at).getTime()) {
     throw new ApiError(422, 'SHOWTIME_NOT_ON_SALE', 'Showtime is not open for ticket sales');
   }
 }
 
-function validateAndValidateSeatSelection({
+export function validateAndValidateSeatSelection({
   activeSeatRows,
   seatIds,
   firstIndexBySeatId,

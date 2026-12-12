@@ -1,8 +1,10 @@
 # Database Schema & ERD (`cinema_core`)
 
-Tài liệu mô tả cấu trúc cơ sở dữ liệu PostgreSQL `cinema_core` (tổng hợp từ 6 file migration trong `services/api/db/migrations/`).
+Tài liệu mô tả cấu trúc cơ sở dữ liệu PostgreSQL `cinema_core` (tổng hợp từ 13 file migration trong `services/api/db/migrations/`) và database tách biệt `cinema_payment`.
 
 ## 1. Sơ đồ quan hệ thực thể (ERD)
+
+> - **Xem ảnh SVG full-size (dễ zoom/tải về):** [Mở ảnh ERD (Kroki SVG)](https://kroki.io/mermaid/svg/eNq1WN-PGycQfq_U_wHtU07KpW0SVVXfKkWRqqhSXyL1DY1hbFOzzB4Dvjhx_vcK2LXZH_bdpbkXy8AAwzffDB-L_p2BjYf2xx-EUMZhCyyOx9tb-iIgahPIm9iy-F00W-BmwSoy-jwOzGbjWHCA9fqnFhxs0OcZ9UL9LEYIeZYiF8A4vmi4pftgWiwuEIdi2dLe4Mkot-QGnS92ATYb1Nmw77xgqCDghrz5jEvLjvZm5REdamFcNj0PTqzl6WxgLaUdytql-6KxcRzABQMBteihnu-BEOSWrM5TPCo0-375EodFu_LnBXXBkAN7s7z2imhn3CbPSP9RizX5-dq1XWdB4Xzp8-5pzvE4mqPI7dEHFoGy9WlsvH6NjLJR4xgSOYJzNscjo9-jFqvD1U0UtSua79J3XzQmr9GfuTDevj9zMGqH_QmY41KYKhO1RbXjyYInww4OLbogcY9uOKAir3nB-iiwBWOlRmv26E2h713EiCwUubXxLaRwzf3xuPbIWxloh64c9L5PzclQv9N8gqeQGD8Ed7Q8KEXRhdoa7yIOOT2hzWKWqOh9AiKZSaMXwbo8a4hTnljXsi-pIUSMRgujxd8fSjvgpyActFg1QWuPzFWPMuFQmisii-CEYQkqmP0wL6VZgLYLn4XymDJcQpiPxU5XY1-Li3VNvOBmbpejSKPF-2Xvn8O5gvA1t87u167twast-BdvboSne2lhhXY2kvngYrtCX8aMC9m8IzaJwOdeRTa2bjKQz58XCYcORZPqqwavxVHsTSeOQlHsLDbFmluwNq8FHaSQiuYXcRSvm-dDr7-HHiKf-PjhO2zWX23XNgsm2JrqfHDUseEzzjr6XDpka1wMWGdBRxzQy-htnSwblMomZbA2CiahCR6MnU3hACGyaArK4iiMK3-b7wWCXMC9DGRAXr6v-ZttRwP9UqV2y84b9QCsa0oFVzSv34mjeJN-_vzrj3-abyFpigG0qYg-Hyv7W-4JJVEjK2-6cUpmYJ6x8pzky7Xqcwrr-4dr0iNiVTnFAXzgRX_R6Wqg5jSrLepoMUWXnGSwieDKEueuvGb-p6jtLIZew34nqOTD1fpkOoUsM3QK1ilV92AsrPJhtmjTAYqAbOr7aXxzj5efX9DnnR46XpEY1-ia9VBdqoD5nryWW-BtHfxorZxwu9uSq9ueLCZBwYFa9CVo67U4iv7BI44CdNvLuOtX86zSWVK7HH5tOMG5FP2i7ZKuW5sLJHgyQSYq7hpBEtiz6K2hNfYgja6Le1orA7x4feGnznhczh-P-0SecQoNnR6BhzKTN_eYHyFarg6XaDMGZNBVYzH6lEMXYkTfEaNociwOMgdGJEnM6VroKdZ8H0giPyrWlSrrhfQ3Jfv0vFmQ_fr2RuTcPR-j1sDWpPw1nWhctLkYvBTpOXu7SY_22zSzucZ9RY5jm9lfgNAZS4vAT66CV5FcSoDTC-IqXAOqCZqPZ5mQ0fntpnol6rNku5w0S-gXKNMXERWmhWjonhazoX9aqAaEO3Q6udU_IQvU6Q1YLhpwCq2tcX8i2MPTVEc8jecDDgOnsjCaZC7wefDnNJq0RL64ZC18iuhPQmXWHSiAHfX2Rb-402LYkhZNS2onVVFa-f89WItBvBj4e9OMys86Oi0HUB25RNoe23QLRKUQdcZxnWStrhRbmZzOVDv1EClnr_ianNVFWSnWpcAnNz0pZC4NUAq7sOwohIBtF1g0P7969XaBCA4_BdlbLcYv56ucJWDyywIHid6TrzpbZE6PhCWSDJ4u5uojxMyCmBhn3lTUJAiiM72oX9jzujS-ummeOt3sLqYSOXw9uLj98JnoMfsOZ_o4YcWdL4X7fPXUXMkfqBIlIo_LwgIHiu1y9qaPWKilceNSUPWvDmL0jJp82aqPmLvkYwGelpteHOS0HSmTsmx6bS2_qeoDkcrK9ELlK2k1JajR2HYU0KmD3OHhujSle4d1PqDTHZlR4drhYXIN91_Nqju4VBnuyDH2RaoM_MvkVuehFenD_7lLv_4H7iC5Qg)
 
 ```mermaid
 erDiagram
@@ -27,6 +29,7 @@ erDiagram
   booking_seats ||--|| tickets : "issues"
   users ||--o{ tickets : "checks in"
   bookings ||--o{ payment_events : "records"
+  bookings ||--o| email_deliveries : "queues confirmation"
   users ||--o{ refresh_tokens : "owns"
   refresh_tokens ||--o| refresh_tokens : "rotates to"
   users ||--o{ account_tokens : "requests"
@@ -174,6 +177,7 @@ erDiagram
     uuid showtime_id FK
     uuid user_id FK
     char(64) hold_token_hash
+    text client_ip "nullable, anti-ghost-hold"
     text status "active | consumed | expired | released"
     timestamptz created_at
     timestamptz expires_at
@@ -198,9 +202,21 @@ erDiagram
     int seats_amount
     int combos_amount
     int total_amount
+    text payment_method "mock_card | mock_wallet (nullable)"
     text refund_status "none | pending | succeeded | failed"
     int refunded_amount
     timestamptz updated_at
+  }
+
+  email_deliveries {
+    uuid booking_id PK,FK
+    text status "pending | processing | accepted | failed"
+    int attempts "0..4"
+    timestamptz next_attempt_at
+    timestamptz lease_expires_at
+    text last_error
+    text message_id
+    timestamptz accepted_at
   }
 
   booking_seats {
@@ -294,5 +310,9 @@ erDiagram
 | `showtimes` | `showtimes_movie_start_idx`, `showtimes_status_start_idx`, `showtimes_auditorium_idx` | Lọc suất chiếu theo phim, trạng thái + thời gian bắt đầu, và phòng chiếu |
 | `showtime_seats` | `showtime_seats_status_idx`, `showtime_seats_hold_idx`, `showtime_seats_booking_idx` | Render sơ đồ ghế và giải phóng ghế khi hold/booking hết hạn |
 | `seat_holds` | `seat_holds_active_expiry_idx`, `seat_holds_showtime_idx`, `seat_holds_one_active_per_token_uq` | Job dọn hold hết hạn (UC22) và giới hạn 1 hold `active` cho mỗi token |
-| `bookings` | `bookings_showtime_idx`, `bookings_user_idx`, `bookings_pending_due_idx`, `bookings_contact_email_lower_idx` | Tra cứu đơn theo user/email, suất chiếu và job hết hạn thanh toán |
+| `bookings` | `bookings_showtime_idx`, `bookings_user_idx`, `bookings_user_created_idx`, `bookings_pending_due_idx`, `bookings_contact_email_lower_idx` | Tra cứu đơn theo user/email, phân trang lịch sử đặt vé (`created_at DESC, id DESC`), suất chiếu và job hết hạn thanh toán |
+| `movies` | `movies_title_lower_idx`, `movies_title_trgm_idx`, `movies_active_idx` | Tìm kiếm phim theo tên (case-insensitive & substring `ILIKE` qua `pg_trgm` GIN) và lọc phim `active` |
+| `showtimes` | `showtimes_movie_start_idx`, `showtimes_status_start_idx`, `showtimes_status_movie_start_idx`, `showtimes_auditorium_idx` | Lọc suất chiếu theo phim, trạng thái + thời gian bắt đầu, và phòng chiếu |
+| `seat_holds` | `seat_holds_active_expiry_idx`, `seat_holds_active_client_ip_idx`, `seat_holds_showtime_idx`, `seat_holds_one_active_per_token_uq` | Job dọn hold hết hạn (UC22), giới hạn số hold active theo `client_ip`, và giới hạn 1 hold `active` cho mỗi token |
+| `email_deliveries` | `(status, next_attempt_at)`, `(status, lease_expires_at)` | Hàng đợi gửi email xác nhận vé và khôi phục lease bị treo |
 | `users` | `users_email_lower_uq` | Đảm bảo email duy nhất không phân biệt hoa thường |
