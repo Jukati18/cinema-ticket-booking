@@ -3,7 +3,8 @@ import express from 'express';
 import { env } from './config/env.js';
 import { createInternalRouter } from './routes/internal.routes.js';
 import healthRouter from './routes/health.routes.js';
-import { PaymentRepository } from './repositories/payment.repository.js';
+import { db } from './db/client.js';
+import { KnexPaymentRepository } from './repositories/payment.repository.js';
 import { PaymentService } from './services/payment.service.js';
 import { createWebhookDispatcher } from './services/webhook-dispatcher.js';
 import { ApiError, errorBody } from './utils/api-error.js';
@@ -13,7 +14,7 @@ export function createApp(options = {}) {
   const paymentService =
     options.paymentService ??
     new PaymentService({
-      repository: new PaymentRepository(),
+      repository: options.repository ?? new KnexPaymentRepository(options.db ?? db),
       dispatcher: createWebhookDispatcher({ url: env.WEBHOOK_TARGET_URL, secret: env.WEBHOOK_SECRET }),
       config: {
         simulationDelayMs: env.PAYMENT_SIMULATION_DELAY_MS,

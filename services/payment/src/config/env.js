@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveDatabaseUrl } from './database-url.js';
 
 // Env is validated at startup (fail fast). Add new variables to the schema AND to .env.example.
 const DEV_API_KEY = 'local-development-payment-api-key-change-me';
@@ -11,6 +12,8 @@ const schema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3002),
     SERVICE_NAME: z.string().default('payment'),
+    // Connection string of the cinema_payment database. PAYMENT_DATABASE_URL takes precedence.
+    DATABASE_URL: z.string().min(1),
     // Shared secret for Core -> Payment calls (compared in constant time).
     PAYMENT_API_KEY: z.string().min(32).default(DEV_API_KEY),
     // HMAC key used to sign Payment -> Core webhooks.
@@ -35,4 +38,4 @@ const schema = z
     if (value.PAYMENT_ALLOW_DEMO_SCENARIOS) fail('PAYMENT_ALLOW_DEMO_SCENARIOS', 'Demo scenarios must be disabled in production');
   });
 
-export const env = schema.parse(process.env);
+export const env = schema.parse({ ...process.env, DATABASE_URL: resolveDatabaseUrl() });
