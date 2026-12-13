@@ -63,7 +63,7 @@ export class AuthService {
     this.notificationClient = options.notificationClient;
   }
 
-  async sendVerification(user) {
+  async sendVerification(user, { requestId } = {}) {
     const token = await new SignJWT({ email: user.email })
       .setProtectedHeader({ alg: 'HS256' })
       .setIssuer(env.JWT_ISSUER)
@@ -73,7 +73,7 @@ export class AuthService {
       .sign(secret);
     const url = new URL('/verify-email', env.AUTH_ALLOWED_ORIGINS[0]);
     url.hash = new URLSearchParams({ token }).toString();
-    await this.notificationClient.sendEmailVerification({ email: user.email, url: url.href });
+    await this.notificationClient.sendEmailVerification({ email: user.email, url: url.href }, { requestId });
   }
 
   async verifyEmail(token) {
@@ -100,7 +100,7 @@ export class AuthService {
         role: 'customer',
         status: 'active',
       });
-      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user);
+      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user, { requestId: input.requestId });
       return toPublicUser(user);
     } catch (error) {
       if (error.code === '23505') {
@@ -157,7 +157,7 @@ export class AuthService {
     if (!user || !passwordMatches) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect');
     if (user.status !== 'active') throw new ApiError(403, 'ACCOUNT_INACTIVE', 'Account is not active');
     if (!user.email_verified_at) {
-      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user);
+      if (this.notificationClient?.sendEmailVerification) await this.sendVerification(user, { requestId: input.requestId });
       throw new ApiError(403, 'EMAIL_NOT_VERIFIED', 'Email address has not been verified');
     }
 

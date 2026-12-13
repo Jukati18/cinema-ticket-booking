@@ -6,7 +6,7 @@ export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl =
 
   const signToken = serviceToken?.privateKeyPem ? createServiceTokenSigner(serviceToken) : null;
 
-  async function postJson(path, body, { idempotencyKey, demoScenario } = {}) {
+  async function postJson(path, body, { idempotencyKey, demoScenario, requestId } = {}) {
     const headers = {
       'Content-Type': 'application/json',
       'Idempotency-Key': idempotencyKey,
@@ -17,6 +17,7 @@ export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl =
     if (demoScenario) {
       headers['X-Demo-Scenario'] = demoScenario;
     }
+    if (requestId) headers['X-Request-Id'] = requestId;
 
     let response;
     try {
@@ -64,30 +65,33 @@ export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl =
 export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000, logger } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
 
+  function buildHeaders(requestId) {
+    const headers = { 'Content-Type': 'application/json', 'X-Api-Key': apiKey };
+    if (requestId) headers['X-Request-Id'] = requestId;
+    return headers;
+  }
+
   return {
-    async sendEmailVerification(body) {
+    async sendEmailVerification(body, { requestId } = {}) {
       try {
         const response = await fetchImpl(`${root}/api/v1/internal/notifications/email-verification`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Api-Key': apiKey },
+          headers: buildHeaders(requestId),
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.ok) return;
-        logger?.warn({ status: response.status }, 'Verification email delivery failed');
+        logger?.warn({ status: response.status, requestId }, 'Verification email delivery failed');
       } catch {
-        logger?.warn('Verification email delivery failed');
+        logger?.warn({ requestId }, 'Verification email delivery failed');
       }
     },
-    async sendBookingConfirmation(body) {
+    async sendBookingConfirmation(body, { requestId } = {}) {
       try {
         const response = await fetchImpl(`${root}/api/v1/internal/notifications/booking-confirmation`, {
           method: 'POST',
           redirect: 'error',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Api-Key': apiKey,
-          },
+          headers: buildHeaders(requestId),
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(timeoutMs),
         });

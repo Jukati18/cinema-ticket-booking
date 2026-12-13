@@ -5,21 +5,22 @@ export function createPaymentController(paymentService) {
   const callOptions = (req) => ({
     idempotencyKey: parseWith(idempotencyKeySchema, req.get('idempotency-key'), 'header Idempotency-Key'),
     scenario: req.get('x-demo-scenario') ?? undefined,
+    requestId: req.id,
   });
 
   return {
-    createPayment(req, res, next) {
+    async createPayment(req, res, next) {
       try {
         const input = parseWith(createPaymentSchema, req.body);
-        res.status(202).json({ data: paymentService.createPayment(input, callOptions(req)) });
+        res.status(202).json({ data: await paymentService.createPayment(input, callOptions(req)) });
       } catch (error) {
         next(error);
       }
     },
-    createRefund(req, res, next) {
+    async createRefund(req, res, next) {
       try {
         const input = parseWith(createRefundSchema, req.body);
-        res.status(202).json({ data: paymentService.createRefund(input, callOptions(req)) });
+        res.status(202).json({ data: await paymentService.createRefund(input, callOptions(req)) });
       } catch (error) {
         next(error);
       }

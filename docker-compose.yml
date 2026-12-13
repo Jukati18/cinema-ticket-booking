@@ -92,6 +92,17 @@ services:
       timeout: 3s
       retries: 10
 
+  payment-migrate:
+    build: ./services/payment
+    command: ["node", "db/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-cinema}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/cinema_payment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   payment:
     build: ./services/payment
     environment:
@@ -112,6 +123,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      payment-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
       interval: 5s

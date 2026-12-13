@@ -67,6 +67,7 @@ export function createBookingsController(bookingsService, authService) {
         const demoScenario = req.get('x-demo-scenario')?.trim();
         const result = await bookingsService.initiatePayment(bookingId, body, idempotencyKey, caller, {
           demoScenario,
+          requestId: req.id,
         });
         res.status(result.status).json(result.body);
       } catch (error) {
@@ -84,7 +85,8 @@ export function createBookingsController(bookingsService, authService) {
           rawBody: req.rawBody ?? '',
         });
         const payload = parseBody(paymentWebhookSchema, req.body);
-        const ack = await bookingsService.handlePaymentWebhook({ payload });
+        // requestId travels inside the payload object so the service signature stays the same.
+        const ack = await bookingsService.handlePaymentWebhook({ payload: { ...payload, requestId: req.id } });
         res.json(ack);
       } catch (error) {
         next(error);
@@ -106,7 +108,7 @@ export function createBookingsController(bookingsService, authService) {
       try {
         const idempotencyKey = parseIdempotencyKeyHeader(req);
         const body = parseBody(guestBookingCredentialSchema, req.body);
-        const result = await bookingsService.cancelGuestBooking(body, idempotencyKey);
+        const result = await bookingsService.cancelGuestBooking(body, idempotencyKey, { requestId: req.id });
         res.setHeader('Cache-Control', 'no-store');
         res.status(result.status).json(result.body);
       } catch (error) {
@@ -118,7 +120,9 @@ export function createBookingsController(bookingsService, authService) {
       try {
         const bookingId = parseUuidParam(req.params.bookingId, 'bookingId');
         const idempotencyKey = parseIdempotencyKeyHeader(req);
-        const result = await bookingsService.cancelCustomerBooking(bookingId, req.auth.userId, idempotencyKey);
+        const result = await bookingsService.cancelCustomerBooking(bookingId, req.auth.userId, idempotencyKey, {
+          requestId: req.id,
+        });
         res.setHeader('Cache-Control', 'no-store');
         res.status(result.status).json(result.body);
       } catch (error) {
