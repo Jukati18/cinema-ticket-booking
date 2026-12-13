@@ -376,7 +376,7 @@ export class BookingsService {
     return { data: toBookingDetailDto(row) };
   }
 
-  async initiatePayment(bookingId, { method }, idempotencyKey, caller, { demoScenario } = {}) {
+  async initiatePayment(bookingId, { method }, idempotencyKey, caller, { demoScenario, requestId } = {}) {
     const owner = ownerKeyOf(caller);
     const endpoint = `POST /api/v1/bookings/${bookingId}/payments`;
     const requestHash = hashPayload({ bookingId, method });
@@ -422,7 +422,7 @@ export class BookingsService {
         totalAmount: Number(booking.total_amount),
         expiresAt: toIsoString(booking.payment_due_at),
       },
-      { idempotencyKey, demoScenario },
+      { idempotencyKey, demoScenario, requestId },
     );
 
     await this.bookingsRepository.setPendingPaymentId(booking.id, payment.id);
@@ -456,7 +456,7 @@ export class BookingsService {
     verifyWebhookSignature({ secret: this.webhookSecret, timestamp, signature, rawBody });
   }
 
-  async handlePaymentWebhook({ payload }) {
+  async handlePaymentWebhook({ payload: { requestId, ...payload } }) {
     const result = await this.bookingsRepository.transaction(async (trx) => {
       const now = new Date();
       // Lock the booking before the duplicate check so concurrent deliveries of the same eventId are serialized.
@@ -613,10 +613,13 @@ export class BookingsService {
 
     if (result.postCommitRefund && this.paymentClient) {
       try {
-        await this.paymentClient.createRefund(result.postCommitRefund, { idempotencyKey: randomUUID() });
+        await this.paymentClient.createRefund(result.postCommitRefund, { idempotencyKey: randomUUID(), requestId });
       } catch (error) {
         if (this.logger) {
-          this.logger.warn({ err: error, bookingId: result.postCommitRefund.bookingId }, 'Late-payment auto-refund request failed');
+          this.logger.warn(
+            { err: error, requestId, bookingId: result.postCommitRefund.bookingId },
+            'Late-payment auto-refund request failed',
+          );
         }
       }
     }
@@ -679,27 +682,29 @@ export class BookingsService {
     };
   }
 
-  async cancelGuestBooking({ bookingCode, email }, idempotencyKey) {
+  async cancelGuestBooking({ bookingCode, email }, idempotencyKey, { requestId } = {}) {
     return this.#cancelBooking({
       owner: `guest:${bookingCode}:${email}`,
       endpoint: 'POST /api/v1/bookings/cancellation',
       requestPayload: { bookingCode, email },
       lookup: { bookingCode, email },
       idempotencyKey,
+      requestId,
     });
   }
 
-  async cancelCustomerBooking(bookingId, userId, idempotencyKey) {
+  async cancelCustomerBooking(bookingId, userId, idempotencyKey, { requestId } = {}) {
     return this.#cancelBooking({
       owner: `user:${userId}`,
       endpoint: `POST /api/v1/bookings/${bookingId}/cancellation`,
       requestPayload: { bookingId },
       lookup: { bookingId, userId },
       idempotencyKey,
+      requestId,
     });
   }
 
-  async #cancelBooking({ owner, endpoint, requestPayload, lookup, idempotencyKey }) {
+  async #cancelBooking({ owner, endpoint, requestPayload, lookup, idempotencyKey, requestId }) {
     const requestHash = hashPayload(requestPayload);
 
     return this.bookingsRepository.transaction(async (trx) => {
@@ -769,7 +774,7 @@ export class BookingsService {
             totalAmount: Number(booking.total_amount),
             reason: 'booking_cancelled',
           },
-          { idempotencyKey },
+          { idempotencyKey, requestId },
         );
         if (refund?.status === 'succeeded') {
           refundStatus = 'succeeded';

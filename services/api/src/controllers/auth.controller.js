@@ -36,7 +36,8 @@ export function createAuthController(authService) {
     },
     register: async (req, res, next) => {
       try {
-        const user = await authService.register(parseBody(registerSchema, req.body));
+        // requestId travels inside the input object so the service signature stays the same.
+        const user = await authService.register({ ...parseBody(registerSchema, req.body), requestId: req.id });
         res.status(202).json({ data: { status: 'VERIFICATION_PENDING', user } });
       } catch (error) {
         next(error);
@@ -45,7 +46,7 @@ export function createAuthController(authService) {
 
     login: async (req, res, next) => {
       try {
-        const result = await authService.login(parseBody(loginSchema, req.body));
+        const result = await authService.login({ ...parseBody(loginSchema, req.body), requestId: req.id });
         res.cookie('cinema_refresh', result.refreshToken, refreshCookieOptions);
         res.json({
           data: { accessToken: result.accessToken, expiresIn: result.expiresIn, user: result.user },
