@@ -1,8 +1,9 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import pino from 'pino';
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
-import { PaymentRepository } from '../../src/repositories/payment.repository.js';
+import { InMemoryPaymentRepository } from '../../src/repositories/payment.repository.js';
 import { PaymentService } from '../../src/services/payment.service.js';
 import { signServiceToken } from '../../src/utils/service-token.js';
 
@@ -13,22 +14,29 @@ const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
 const issuer = 'cinema-core';
 const audience = 'payment-service';
 
-function build() {
+const logger = pino({ enabled: false });
+
+function build(authOverrides = {}) {
   const events = [];
   const scheduled = [];
   const dispatcher = { send: vi.fn(async (event) => events.push(event)) };
   const paymentService = new PaymentService({
-    repository: new PaymentRepository(),
+    repository: new InMemoryPaymentRepository(),
+    logger,
     dispatcher,
     config: { simulationDelayMs: 2000, allowDemoScenarios: true },
     schedule: (fn, ms) => scheduled.push({ fn, ms }),
     now: () => new Date('2026-12-05T03:00:00.000Z'),
   });
-  const app = createApp({ paymentService, authConfig: { apiKey, publicKeyPem, issuer, audience } });
+  const app = createApp({
+    paymentService,
+    logger,
+    authConfig: { apiKey, publicKeyPem, issuer, audience, ...authOverrides },
+  });
   const flush = async () => {
     for (const task of scheduled.splice(0)) await task.fn();
   };
-  return { app, events, scheduled, flush };
+  return { app, dispatcher, events, scheduled, flush };
 }
 
 const payload = (overrides = {}) => ({
@@ -76,6 +84,69 @@ describe('service authentication', () => {
     const response = await post(app, '/payments', payload(), { auth: { Authorization: `Bearer ${token}` } });
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('service token required (production mode)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const bearer = async () => ({
+    Authorization: `Bearer ${await signServiceToken({ privateKeyPem, issuer, audience, scope: 'payments:write' })}`,
+  });
+
+  it('rejects a correct X-Api-Key', async () => {
+    const { app, scheduled } = build({ requireServiceToken: true });
+    const response = await post(app, '/payments', payload());
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('INVALID_API_KEY');
+    expect(scheduled).toHaveLength(0);
+  });
+
+  it('accepts a valid Ed25519 token', async () => {
+    const { app } = build({ requireServiceToken: true });
+    const response = await post(app, '/payments', payload(), { auth: await bearer() });
+    expect(response.status).toBe(202);
+  });
+
+  it('rejects every credential when no public key is configured', async () => {
+    const { app } = build({ requireServiceToken: true, publicKeyPem: undefined });
+    expect((await post(app, '/payments', payload())).status).toBe(401);
+    expect((await post(app, '/payments', payload(), { auth: await bearer() })).status).toBe(401);
+  });
+
+  it('is enabled by default when NODE_ENV is production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { app } = build();
+    expect((await post(app, '/payments', payload())).status).toBe(401);
+    expect((await post(app, '/payments', payload(), { auth: await bearer() })).status).toBe(202);
+  });
+});
+
+describe('X-Request-Id propagation to webhooks', () => {
+  it('passes the incoming request id to dispatcher.send for payments and refunds', async () => {
+    const { app, dispatcher, flush } = build();
+    const body = payload();
+    const created = await post(app, '/payments', body, { headers: { 'X-Request-Id': 'req-payment-1' } });
+    expect(created.headers['x-request-id']).toBe('req-payment-1');
+    await flush();
+    expect(dispatcher.send).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: 'payment.succeeded' }), {
+      requestId: 'req-payment-1',
+    });
+
+    const refund = { paymentId: created.body.data.id, bookingId: body.bookingId, totalAmount: 245000, reason: 'booking_cancelled' };
+    await post(app, '/refunds', refund, { headers: { 'X-Request-Id': 'req-refund-1' } });
+    await flush();
+    expect(dispatcher.send).toHaveBeenLastCalledWith(expect.objectContaining({ eventType: 'refund.succeeded' }), {
+      requestId: 'req-refund-1',
+    });
+  });
+
+  it('generates a request id when the caller sends none', async () => {
+    const { app, dispatcher, flush } = build();
+    const response = await post(app, '/payments', payload());
+    await flush();
+    expect(response.headers['x-request-id']).toBeTruthy();
+    expect(dispatcher.send).toHaveBeenCalledWith(expect.any(Object), { requestId: response.headers['x-request-id'] });
   });
 });
 

@@ -76,3 +76,38 @@ describe('payment client service authentication', () => {
     });
   });
 });
+
+describe('X-Request-Id forwarding', () => {
+  const refund = { paymentId: 'p1', bookingId: 'b1', totalAmount: 1000, reason: 'booking_cancelled' };
+  const paymentCalls = [
+    ['createPayment', body],
+    ['createRefund', refund],
+  ];
+  const notificationCalls = [
+    ['sendEmailVerification', { email: 'an@example.test', url: 'http://web.test/verify-email' }],
+    ['sendBookingConfirmation', { bookingCode: 'CB7K3M9P' }],
+  ];
+
+  async function sentHeaders(createClient, method, payload, requestId) {
+    const fetchImpl = accepted();
+    const client = createClient({ baseUrl: 'http://service.test', apiKey: 'k'.repeat(32), fetchImpl });
+    await client[method](payload, { idempotencyKey: 'key-1', requestId });
+    return fetchImpl.mock.calls[0][1].headers;
+  }
+
+  it.each(paymentCalls)('forwards the id to Payment on %s', async (method, payload) => {
+    expect((await sentHeaders(createPaymentClient, method, payload, 'req-1'))['X-Request-Id']).toBe('req-1');
+  });
+
+  it.each(notificationCalls)('forwards the id to Notification on %s', async (method, payload) => {
+    expect((await sentHeaders(createNotificationClient, method, payload, 'req-1'))['X-Request-Id']).toBe('req-1');
+  });
+
+  it.each(paymentCalls)('omits the header on %s without an id', async (method, payload) => {
+    expect(await sentHeaders(createPaymentClient, method, payload)).not.toHaveProperty('X-Request-Id');
+  });
+
+  it.each(notificationCalls)('omits the header on %s without an id', async (method, payload) => {
+    expect(await sentHeaders(createNotificationClient, method, payload)).not.toHaveProperty('X-Request-Id');
+  });
+});
