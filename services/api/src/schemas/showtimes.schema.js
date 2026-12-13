@@ -52,18 +52,18 @@ export const updateShowtimeSchema = z
     message: 'At least one showtime field must be provided',
   });
 
-function parseVietnamCalendarDate(rawDate) {
+export function parseVietnamCalendarDate(rawDate, field = 'date') {
   const value = String(rawDate);
   if (!DATE_REGEX.test(value)) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid date parameter', [
-      { field: 'date', code: 'invalid_date', message: 'date must follow YYYY-MM-DD' },
+      { field, code: 'invalid_date', message: `${field} must follow YYYY-MM-DD` },
     ]);
   }
 
   const parsedUtc = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(parsedUtc.getTime()) || parsedUtc.toISOString().slice(0, 10) !== value) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Invalid calendar date', [
-      { field: 'date', code: 'invalid_date', message: 'date must be a valid calendar date (YYYY-MM-DD)' },
+      { field, code: 'invalid_date', message: `${field} must be a valid calendar date (YYYY-MM-DD)` },
     ]);
   }
 

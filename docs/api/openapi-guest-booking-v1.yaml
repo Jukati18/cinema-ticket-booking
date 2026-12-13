@@ -22,6 +22,7 @@ info:
     10. Authentication and session (`POST /auth/register`, `/auth/verify-email`, `/auth/login`, `/auth/refresh`, `/auth/logout`)
     11. Admin / manager management of cinemas, movies, screens, showtimes, combos and ticket prices (`POST/PATCH/DELETE` on the catalog resources, `PUT/PATCH /ticket-prices`)
     12. Verification email (`POST /internal/notifications/email-verification`)
+    13. Account administration, showtime audience and revenue reporting (UC19–UC21)
 
     ### Frozen Conventions (v1.0)
     - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
@@ -61,6 +62,8 @@ tags:
     description: Guest booking creation, payment initiation, polling, lookup, and cancellation (UC05, UC06, UC07, UC08)
   - name: Tickets
     description: Check in issued tickets at the assigned cinema (UC18)
+  - name: Admin Operations
+    description: Admin user management and cinema-scoped audience and revenue reporting
   - name: Payment Service & Webhook (Internal)
     description: Server-to-server Payment Service APIs and HMAC-signed Core webhook callback (UC05, UC08, UC23)
   - name: Notification Service (Internal)
@@ -3058,6 +3061,225 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   # ---------- Payment Service & Webhook (Internal Server-to-Server) ----------
+  /users:
+    get:
+      tags: [Admin Operations]
+      operationId: listManagedUsers
+      summary: List user accounts
+      description: Admin only. Returns sanitized user records, ordered by user ID.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminUser"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - { id: 66666666-6666-4666-8666-666666666603, email: staff@example.test, fullName: Nguyễn Văn An, phone: "0901234567", role: staff, status: active, cinemaId: 33333333-3333-4333-8333-333333333301 }
+                meta: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /users/{userId}:
+    patch:
+      tags: [Admin Operations]
+      operationId: updateManagedUser
+      summary: Update account role, cinema or lock status
+      description: |
+        Admin only. Administrators cannot lock or demote their own account. Assigning a staff or manager role requires cinemaId.
+        A status-only change preserves the existing role and cinema. Locking the account revokes its active refresh tokens atomically.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAdminUser"
+            example: { status: active }
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AdminUser"
+              example:
+                data: { id: 66666666-6666-4666-8666-666666666603, email: staff@example.test, fullName: Nguyễn Văn An, phone: "0901234567", role: staff, status: active, cinemaId: 33333333-3333-4333-8333-333333333301 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /showtimes/{showtimeId}/audience:
+    get:
+      tags: [Admin Operations]
+      operationId: listShowtimeAudience
+      summary: List issued and checked-in tickets for a showtime
+      description: Staff and managers can read their assigned cinema. Admin can read any cinema. Out-of-scope showtimes return 404.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: showtimeId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [audience]
+                    properties:
+                      audience:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/AudienceTicket"
+              example:
+                data:
+                  audience:
+                    - { ticketId: a41a6495-1a46-4bca-b3f2-e7412d500887, seatCode: A01, seatType: standard, bookingCode: CB7K3M9P, customerName: Nguyễn Văn An, maskedPhone: "090****567", checkInStatus: issued, checkedInAt: null }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /reports/revenue:
+    get:
+      tags: [Admin Operations]
+      operationId: getRevenueReport
+      summary: Report net revenue, ticket sales and occupancy
+      description: |
+        Admin can view all cinemas or filter by one. Managers are restricted to their assigned cinema.
+        The optional date bounds are inclusive showtime dates in Asia/Ho_Chi_Minh.
+        Net revenue deducts completed refunds from accepted payments. Occupancy is weighted by seating capacity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: fromDate
+          in: query
+          schema: { type: string, format: date }
+        - name: toDate
+          in: query
+          schema: { type: string, format: date }
+        - name: cinemaId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: movieId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Successful response
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/AdminRevenueReport"
+              example:
+                data:
+                  totalRevenueAmount: 150000
+                  ticketsSold: 2
+                  totalCapacity: 30
+                  occupiedCapacity: 3
+                  occupancyRate: 10
+                  items:
+                    - { id: 54a5e0e9-5628-48f4-88bd-cbc50ab14560, movieId: 11111111-1111-4111-8111-111111111101, movieTitle: Bí mật thành phố, cinemaId: 33333333-3333-4333-8333-333333333301, cinemaName: Cinema Quận 1, roomName: Phòng 01, startTime: "2026-12-13T08:00:00.000Z", revenueAmount: 150000, ticketsSold: 2, capacity: 30, occupiedCapacity: 3, occupancyRate: 10 }
+                  byDay:
+                    - { date: "2026-12-13", revenueAmount: 150000, ticketsSold: 2, capacity: 30, occupiedCapacity: 3, occupancyRate: 10 }
+                  byMovie:
+                    - { movieId: 11111111-1111-4111-8111-111111111101, movieTitle: Bí mật thành phố, revenueAmount: 150000, ticketsSold: 2, capacity: 30, occupiedCapacity: 3, occupancyRate: 10 }
+                  byCinema:
+                    - { cinemaId: 33333333-3333-4333-8333-333333333301, cinemaName: Cinema Quận 1, revenueAmount: 150000, ticketsSold: 2, capacity: 30, occupiedCapacity: 3, occupancyRate: 10 }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /tickets/check-in:
     post:
       tags: [Tickets]
@@ -3982,6 +4204,175 @@ components:
         totalAmount:
           type: integer
           minimum: 0
+
+    AdminUser:
+      type: object
+      required: [id, fullName, email, phone, role, status, cinemaId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: [string, "null"]
+        role:
+          type: string
+          enum: [admin, manager, staff, customer]
+        status:
+          type: string
+          enum: [active, locked, disabled]
+        cinemaId:
+          type: [string, "null"]
+          format: uuid
+
+    UpdateAdminUser:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        role:
+          type: string
+          enum: [admin, manager, staff, customer]
+        cinemaId:
+          type: [string, "null"]
+          format: uuid
+        status:
+          type: string
+          enum: [active, locked]
+
+    AudienceTicket:
+      type: object
+      required: [ticketId, seatCode, seatType, bookingCode, customerName, maskedPhone, checkInStatus, checkedInAt]
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        seatCode:
+          type: string
+        seatType:
+          type: string
+          enum: [standard, vip, couple]
+        bookingCode:
+          type: string
+        customerName:
+          type: string
+        maskedPhone:
+          type: string
+        checkInStatus:
+          type: string
+          enum: [issued, used]
+        checkedInAt:
+          type: [string, "null"]
+          format: date-time
+
+    RevenueMetrics:
+      type: object
+      required: [revenueAmount, ticketsSold, capacity, occupiedCapacity, occupancyRate]
+      properties:
+        revenueAmount:
+          type: integer
+        ticketsSold:
+          type: integer
+        capacity:
+          type: integer
+        occupiedCapacity:
+          type: integer
+        occupancyRate:
+          type: number
+
+    AdminRevenueReport:
+      type: object
+      required: [totalRevenueAmount, ticketsSold, totalCapacity, occupiedCapacity, occupancyRate, items, byDay, byMovie, byCinema]
+      properties:
+        totalRevenueAmount:
+          type: integer
+        ticketsSold:
+          type: integer
+        totalCapacity:
+          type: integer
+        occupiedCapacity:
+          type: integer
+        occupancyRate:
+          type: number
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RevenueByShowtime"
+        byDay:
+          type: array
+          items:
+            $ref: "#/components/schemas/RevenueByDay"
+        byMovie:
+          type: array
+          items:
+            $ref: "#/components/schemas/RevenueByMovie"
+        byCinema:
+          type: array
+          items:
+            $ref: "#/components/schemas/RevenueByCinema"
+
+    RevenueByShowtime:
+      allOf:
+        - $ref: "#/components/schemas/RevenueMetrics"
+        - type: object
+          required: [id, movieId, movieTitle, cinemaId, cinemaName, roomName, startTime]
+          properties:
+            id:
+              type: string
+              format: uuid
+            movieId:
+              type: string
+              format: uuid
+            movieTitle:
+              type: string
+            cinemaId:
+              type: string
+              format: uuid
+            cinemaName:
+              type: string
+            roomName:
+              type: string
+            startTime:
+              type: string
+              format: date-time
+
+    RevenueByDay:
+      allOf:
+        - $ref: "#/components/schemas/RevenueMetrics"
+        - type: object
+          required: [date]
+          properties:
+            date:
+              type: string
+              format: date
+
+    RevenueByMovie:
+      allOf:
+        - $ref: "#/components/schemas/RevenueMetrics"
+        - type: object
+          required: [movieId, movieTitle]
+          properties:
+            movieId:
+              type: string
+              format: uuid
+            movieTitle:
+              type: string
+
+    RevenueByCinema:
+      allOf:
+        - $ref: "#/components/schemas/RevenueMetrics"
+        - type: object
+          required: [cinemaId, cinemaName]
+          properties:
+            cinemaId:
+              type: string
+              format: uuid
+            cinemaName:
+              type: string
 
     PaginationMeta:
       type: object

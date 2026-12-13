@@ -25,14 +25,20 @@ export class AuthRepository {
   }
 
   async createRefreshToken(token) {
-    const [created] = await this.db('refresh_tokens').insert(token).returning('*');
-    return created;
+    return this.db.transaction(async (trx) => {
+      const user = await trx('users').where({ id: token.user_id }).forUpdate().first();
+      if (user?.status !== 'active' || !user.email_verified_at) return null;
+      await trx('refresh_tokens').insert(token);
+      return user;
+    });
   }
 
   async revokeRefreshSession(tokenHash, now) {
     await this.db.transaction(async (trx) => {
-      const token = await trx('refresh_tokens').where({ token_hash: tokenHash }).forUpdate().first();
+      // All session writes acquire the account row before touching its token rows.
+      const token = await trx('refresh_tokens').where({ token_hash: tokenHash }).first('user_id', 'family_id');
       if (!token) return;
+      await trx('users').where({ id: token.user_id }).forUpdate().first('id');
       await trx('refresh_tokens').where({ family_id: token.family_id }).whereNull('revoked_at')
         .update({ revoked_at: now, revoked_reason: 'logout' });
     });
@@ -48,8 +54,14 @@ export class AuthRepository {
 
   async rotateRefreshToken({ tokenHash, newTokenHash, newExpiresAt, now }) {
     return this.db.transaction(async (trx) => {
+      const tokenOwner = await trx('refresh_tokens').where({ token_hash: tokenHash }).first('user_id');
+      if (!tokenOwner) return { status: 'invalid' };
+      const user = await trx('users').where({ id: tokenOwner.user_id }).forUpdate().first();
+      if (!user || user.status !== 'active' || !user.email_verified_at) return { status: 'invalid' };
+
       const current = await trx('refresh_tokens').where({ token_hash: tokenHash }).forUpdate().first();
       if (!current) return { status: 'invalid' };
+      if (current.revoked_reason === 'account_locked') return { status: 'invalid' };
 
       if (current.revoked_at) {
         await trx('refresh_tokens')
@@ -63,9 +75,6 @@ export class AuthRepository {
         await trx('refresh_tokens').where({ id: current.id }).update({ revoked_at: now, revoked_reason: 'expired' });
         return { status: 'expired' };
       }
-
-      const user = await trx('users').where({ id: current.user_id }).first();
-      if (!user || user.status !== 'active' || !user.email_verified_at) return { status: 'invalid' };
 
       const [replacement] = await trx('refresh_tokens')
         .insert({

@@ -163,18 +163,19 @@ export class AuthService {
 
     const refreshToken = randomBytes(48).toString('base64url');
     const now = this.now();
-    await this.repository.createRefreshToken({
+    const sessionUser = await this.repository.createRefreshToken({
       user_id: user.id,
       family_id: randomUUID(),
       token_hash: hashRefreshToken(refreshToken),
       expires_at: new Date(now.getTime() + env.REFRESH_TOKEN_TTL_DAYS * 86_400_000),
     });
+    if (!sessionUser) throw new ApiError(403, 'ACCOUNT_INACTIVE', 'Account is not active');
 
     return {
-      accessToken: await signAccessToken(user),
+      accessToken: await signAccessToken(sessionUser),
       refreshToken,
       expiresIn: env.ACCESS_TOKEN_TTL_SECONDS,
-      user: toPublicUser(user),
+      user: toPublicUser(sessionUser),
     };
   }
 
