@@ -3,11 +3,20 @@ import { safeEqual } from '../utils/crypto.js';
 import { verifyServiceToken } from '../utils/service-token.js';
 
 // Accepts either X-Api-Key or "Authorization: Bearer <Ed25519 service token>".
-export function createServiceAuth({ apiKey, publicKeyPem, issuer, audience, requiredScope }) {
+// With requireServiceToken (the default in production) only the service token is accepted.
+export function createServiceAuth({
+  apiKey,
+  publicKeyPem,
+  issuer,
+  audience,
+  requiredScope,
+  requireServiceToken = process.env.NODE_ENV === 'production',
+}) {
   const unauthorized = () => new ApiError(401, 'INVALID_API_KEY', 'Invalid or missing service credential');
   return async (req, _res, next) => {
     try {
-      const provided = req.get('x-api-key');
+      // X-Api-Key is ignored entirely when a service token is required.
+      const provided = requireServiceToken ? undefined : req.get('x-api-key');
       if (provided !== undefined) {
         if (!safeEqual(provided, apiKey)) throw unauthorized();
         return next();

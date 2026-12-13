@@ -7,7 +7,7 @@ const DEV_WEBHOOK_SECRET = 'local-development-webhook-secret-change-me-32';
 
 const booleanString = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 
-const schema = z
+export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3002),
@@ -19,7 +19,8 @@ const schema = z
     // HMAC key used to sign Payment -> Core webhooks.
     WEBHOOK_SECRET: z.string().min(32).default(DEV_WEBHOOK_SECRET),
     WEBHOOK_TARGET_URL: z.url().default('http://localhost:3001/api/v1/internal/webhooks/payments'),
-    // Ed25519 public key (PEM, newlines may be written as \n). Optional: without it only API key auth works.
+    // Ed25519 public key (PEM, newlines may be written as \n).
+    // Required in production. Optional elsewhere: without it only API key auth works.
     SERVICE_TOKEN_PUBLIC_KEY: z
       .string()
       .optional()
@@ -35,7 +36,8 @@ const schema = z
     const fail = (path, message) => context.addIssue({ code: 'custom', path: [path], message });
     if (value.PAYMENT_API_KEY === DEV_API_KEY) fail('PAYMENT_API_KEY', 'Replace the development API key in production');
     if (value.WEBHOOK_SECRET === DEV_WEBHOOK_SECRET) fail('WEBHOOK_SECRET', 'Replace the development webhook secret in production');
+    if (!value.SERVICE_TOKEN_PUBLIC_KEY) fail('SERVICE_TOKEN_PUBLIC_KEY', 'An Ed25519 public key is required in production');
     if (value.PAYMENT_ALLOW_DEMO_SCENARIOS) fail('PAYMENT_ALLOW_DEMO_SCENARIOS', 'Demo scenarios must be disabled in production');
   });
 
-export const env = schema.parse({ ...process.env, DATABASE_URL: resolveDatabaseUrl() });
+export const env = envSchema.parse({ ...process.env, DATABASE_URL: resolveDatabaseUrl() });

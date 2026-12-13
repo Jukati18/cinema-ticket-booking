@@ -30,6 +30,7 @@ export function createApp(options = {}) {
     publicKeyPem: env.SERVICE_TOKEN_PUBLIC_KEY,
     issuer: env.SERVICE_TOKEN_ISSUER,
     audience: env.SERVICE_TOKEN_AUDIENCE,
+    requireServiceToken: env.NODE_ENV === 'production',
   };
 
   app.disable('x-powered-by');
