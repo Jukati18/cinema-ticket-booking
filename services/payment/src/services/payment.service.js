@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { CONSTRAINTS } from '../repositories/payment.repository.js';
 import { ApiError } from '../utils/api-error.js';
+import { logger as defaultLogger } from '../utils/logger.js';
 
 const defaultSchedule = (fn, ms) => {
   setTimeout(() => {
-    Promise.resolve(fn()).catch((error) => console.error('[payment] settlement failed', error.message));
+    Promise.resolve(fn()).catch((error) => defaultLogger.error({ err: error }, 'Scheduled payment task failed'));
   }, ms).unref();
 };
 
@@ -16,15 +17,16 @@ const alreadyRefunded = () => new ApiError(409, 'REFUND_ALREADY_COMPLETED', 'Pay
 const isViolationOf = (error, constraint) => error?.code === '23505' && error.constraint === constraint;
 
 export class PaymentService {
-  constructor({ repository, dispatcher, config, schedule = defaultSchedule, now = () => new Date() }) {
+  constructor({ repository, dispatcher, config, schedule = defaultSchedule, now = () => new Date(), logger = defaultLogger }) {
     this.repository = repository;
     this.dispatcher = dispatcher;
     this.config = config;
     this.schedule = schedule;
     this.now = now;
+    this.logger = logger;
   }
 
-  async createPayment(input, { idempotencyKey, scenario } = {}) {
+  async createPayment(input, { idempotencyKey, scenario, requestId } = {}) {
     const fingerprint = JSON.stringify([input.bookingId, input.method, input.totalAmount, input.expiresAt]);
     let result;
     try {
@@ -68,11 +70,11 @@ export class PaymentService {
     const delay = this.config.simulationDelayMs;
     const expiresFirst = msUntilExpiry <= delay;
     const outcome = expiresFirst ? 'expired' : this.#outcome(scenario);
-    this.schedule(() => this.#settlePayment(payment.id, outcome), expiresFirst ? msUntilExpiry : delay);
+    this.schedule(() => this.#settlePayment(payment.id, outcome, requestId), expiresFirst ? msUntilExpiry : delay);
     return payment;
   }
 
-  async createRefund(input, { idempotencyKey, scenario } = {}) {
+  async createRefund(input, { idempotencyKey, scenario, requestId } = {}) {
     const fingerprint = JSON.stringify([input.paymentId, input.bookingId, input.totalAmount, input.reason]);
     let result;
     try {
@@ -123,7 +125,7 @@ export class PaymentService {
     if (replayed) return refund;
 
     const outcome = this.#outcome(scenario);
-    this.schedule(() => this.#settleRefund(refund.id, outcome), this.config.simulationDelayMs);
+    this.schedule(() => this.#settleRefund(refund.id, outcome, requestId), this.config.simulationDelayMs);
     return refund;
   }
 
@@ -144,25 +146,35 @@ export class PaymentService {
     };
   }
 
-  async #settlePayment(id, outcome) {
-    const payment = await this.repository.settlePayment(id, outcome);
-    if (!payment) return;
-    const types = { succeeded: 'payment.succeeded', failed: 'payment.failed', expired: 'payment.expired' };
-    await this.dispatcher.send(
-      this.#event(types[outcome], { payment, failureCode: outcome === 'failed' ? 'PAYMENT_FAILED' : null }),
-    );
+  async #settlePayment(id, outcome, requestId) {
+    try {
+      const payment = await this.repository.settlePayment(id, outcome);
+      if (!payment) return;
+      const types = { succeeded: 'payment.succeeded', failed: 'payment.failed', expired: 'payment.expired' };
+      await this.dispatcher.send(
+        this.#event(types[outcome], { payment, failureCode: outcome === 'failed' ? 'PAYMENT_FAILED' : null }),
+        { requestId },
+      );
+    } catch (error) {
+      this.logger.error({ err: error, requestId, paymentId: id }, 'Payment settlement failed');
+    }
   }
 
-  async #settleRefund(id, outcome) {
-    const refund = await this.repository.settleRefund(id, outcome);
-    if (!refund) return;
-    const payment = await this.repository.getPayment(refund.paymentId);
-    await this.dispatcher.send(
-      this.#event(outcome === 'succeeded' ? 'refund.succeeded' : 'refund.failed', {
-        payment,
-        refundId: refund.id,
-        failureCode: outcome === 'failed' ? 'REFUND_FAILED' : null,
-      }),
-    );
+  async #settleRefund(id, outcome, requestId) {
+    try {
+      const refund = await this.repository.settleRefund(id, outcome);
+      if (!refund) return;
+      const payment = await this.repository.getPayment(refund.paymentId);
+      await this.dispatcher.send(
+        this.#event(outcome === 'succeeded' ? 'refund.succeeded' : 'refund.failed', {
+          payment,
+          refundId: refund.id,
+          failureCode: outcome === 'failed' ? 'REFUND_FAILED' : null,
+        }),
+        { requestId },
+      );
+    } catch (error) {
+      this.logger.error({ err: error, requestId, refundId: id }, 'Refund settlement failed');
+    }
   }
 }

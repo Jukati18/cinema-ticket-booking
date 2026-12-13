@@ -5,6 +5,7 @@ export function createPaymentController(paymentService) {
   const callOptions = (req) => ({
     idempotencyKey: parseWith(idempotencyKeySchema, req.get('idempotency-key'), 'header Idempotency-Key'),
     scenario: req.get('x-demo-scenario') ?? undefined,
+    requestId: req.id,
   });
 
   return {
