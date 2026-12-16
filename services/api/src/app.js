@@ -43,6 +43,11 @@ import { ApiError, errorBody } from './utils/api-error.js';
 import { logger } from './utils/logger.js';
 import { createNotificationClient, createPaymentClient } from './utils/service-clients.js';
 
+function noStore(_req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  next();
+}
+
 export function createApp(options = {}) {
   const app = express();
   const database = options.db ?? db;
@@ -99,6 +104,8 @@ export function createApp(options = {}) {
       },
     }),
   );
+  app.route('/me').get(noStore).patch(noStore);
+  app.post(['/auth/login', '/auth/refresh'], noStore);
   app.use(
     cors({
       credentials: true,

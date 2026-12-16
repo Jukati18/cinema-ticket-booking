@@ -8,7 +8,8 @@ import { cinemaApi } from '../lib/cinema-api';
 vi.mock('../lib/cinema-api', () => ({ cinemaApi: { getCinemas: vi.fn().mockResolvedValue([]), getMovies: vi.fn(), getMoviePage: vi.fn().mockResolvedValue({data:[],meta:{page:1,totalPages:0,totalItems:0}}), getShowtimes: vi.fn() } }));
 it('waits safely when movies resolve before the showtime list', async () => {
  let resolveShows;
- cinemaApi.getMovies.mockResolvedValue([{ id: 'm1', title: 'Phim thử', durationMinutes: 90, genres: ['Tâm lý'], posterUrl: '/stitch/mai.jpg', synopsis: 'Nội dung minh họa' }]);
+ const title = 'Phim <em>thử</em> & bản đặc biệt';
+ cinemaApi.getMovies.mockResolvedValue([{ id: 'm1', title, durationMinutes: 90, genres: ['Tâm lý'], posterUrl: '/stitch/mai.jpg', synopsis: 'Nội dung minh họa' }]);
  cinemaApi.getShowtimes.mockReturnValue(new Promise((resolve) => { resolveShows = resolve; }));
  const router = createMemoryRouter([{ path: '/', element: <Catalog /> }]);
  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>);
@@ -17,6 +18,6 @@ it('waits safely when movies resolve before the showtime list', async () => {
  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
  expect(screen.queryByText('Unexpected Application Error!')).not.toBeInTheDocument();
  await act(async () => { resolveShows([]); });
- expect(await screen.findByRole('heading', { name: 'Phim thử', level: 1 })).toBeVisible();
+ expect(await screen.findByRole('heading', { name: title, level: 1 })).toBeVisible();
  expect(screen.getByRole('button', { name: 'Chọn ghế', exact: true })).toBeDisabled();
 });

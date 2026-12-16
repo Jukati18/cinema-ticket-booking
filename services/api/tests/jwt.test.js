@@ -1,7 +1,10 @@
 import { SignJWT, decodeJwt, decodeProtectedHeader } from 'jose';
+import pino from 'pino';
+import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
-import { signAccessToken, verifyAccessToken } from '../src/services/auth.service.js';
+import { AuthService, signAccessToken, verifyAccessToken } from '../src/services/auth.service.js';
 
 const user = { id: '4f4d9d91-5324-4f30-a54e-a73567eb8cf7', role: 'customer' };
 
@@ -19,8 +22,17 @@ describe('access JWT', () => {
   });
 
   it('rejects expired tokens, wrong signatures and alg:none', async () => {
+    const authService = new AuthService({});
+    const app = createApp({ authService, logger: pino({ enabled: false }) });
+    async function expectUnauthorized(token, code) {
+      await expect(verifyAccessToken(token)).rejects.toBeTruthy();
+      const response = await request(app).get('/me').auth(token, { type: 'bearer' });
+      expect(response.status).toBe(401);
+      expect(response.body.error).toMatchObject({ code, requestId: response.headers['x-request-id'] });
+    }
+
     const expired = await signAccessToken(user, { issuedAt: Math.floor(Date.now() / 1000) - 901 });
-    await expect(verifyAccessToken(expired)).rejects.toBeTruthy();
+    await expectUnauthorized(expired, 'TOKEN_EXPIRED');
 
     const wrongSecret = new TextEncoder().encode('a-different-secret-that-is-at-least-32-characters');
     const wrongSignature = await new SignJWT({ role: 'customer' })
@@ -31,9 +43,9 @@ describe('access JWT', () => {
       .setIssuedAt()
       .setExpirationTime('15m')
       .sign(wrongSecret);
-    await expect(verifyAccessToken(wrongSignature)).rejects.toBeTruthy();
+    await expectUnauthorized(wrongSignature, 'TOKEN_INVALID');
 
     const none = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from('{"sub":"x"}').toString('base64url')}.`;
-    await expect(verifyAccessToken(none)).rejects.toBeTruthy();
+    await expectUnauthorized(none, 'TOKEN_INVALID');
   });
 });

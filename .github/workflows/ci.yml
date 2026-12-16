@@ -34,6 +34,15 @@ jobs:
       fail-fast: false
       matrix:
         package: [services/api, services/payment, services/notification, apps/web]
+        include:
+          - package: services/api
+            artifact: api
+          - package: services/payment
+            artifact: payment
+          - package: services/notification
+            artifact: notification
+          - package: apps/web
+            artifact: web
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -51,9 +60,30 @@ jobs:
         env:
           DATABASE_URL: postgres://cinema:change-me@localhost:5432/cinema_core
         run: npm run db:setup
-      - run: npm test
+      - name: Test Core API and enforce the 60% line coverage threshold
+        if: matrix.package == 'services/api'
+        run: npm run test:coverage -- --coverage.thresholds.lines=60
         env:
           DATABASE_URL: postgres://cinema:change-me@localhost:5432/cinema_core
+      - run: npm test
+        if: matrix.package != 'services/api'
+        env:
+          DATABASE_URL: postgres://cinema:change-me@localhost:5432/cinema_core
+      - name: Audit package dependencies
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high --json > "$RUNNER_TEMP/npm-audit.json"
+      - name: Upload dependency audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ matrix.artifact }}
+          path: ${{ runner.temp }}/npm-audit.json
+      - name: Upload Core API coverage
+        if: ${{ !cancelled() && matrix.package == 'services/api' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-coverage
+          path: services/api/coverage/
 
   openapi-lint:
     name: OpenAPI lint (Redocly)

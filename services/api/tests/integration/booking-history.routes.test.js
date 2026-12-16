@@ -78,6 +78,25 @@ describe('customer booking history (SCRUM-39 and SCRUM-40)', () => {
     expect(response.body).toEqual({ data: [], meta: { page: 1, pageSize: 20, totalItems: 0, totalPages: 0 } });
   });
 
+  it('returns the same not found envelope for someone else’s booking and a missing booking', async () => {
+    const booking = await db('bookings').where({ user_id: ID.user(1) }).first('id');
+    const otherCustomer = await signAccessToken({ id: emptyCustomerId, role: 'customer' });
+
+    const owner = await request(app).get(`/api/v1/bookings/${booking.id}`).auth(customerToken, { type: 'bearer' });
+    expect(owner.status).toBe(200);
+    for (const id of [booking.id, randomUUID()]) {
+      const response = await request(app).get(`/api/v1/bookings/${id}`).auth(otherCustomer, { type: 'bearer' });
+      expect(response.status).toBe(404);
+      expect(response.body).toEqual({
+        error: {
+          code: 'NOT_FOUND',
+          message: 'Booking not found',
+          requestId: response.headers['x-request-id'],
+        },
+      });
+    }
+  });
+
   it('paginates owned bookings without counting guest orders or other customers', async () => {
     const [{ count }] = await db('bookings').where({ user_id: ID.user(1) }).count();
     const first = await history(customerToken, { pageSize: 1 });
