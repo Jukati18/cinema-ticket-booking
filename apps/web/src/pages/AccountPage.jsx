@@ -8,6 +8,7 @@ import { accountApi, refreshAccount } from '../lib/account-api';
 import { useAccount } from '../features/auth/use-account';
 import { errorText } from '../lib/api-errors';
 import { QueryState } from '../components/BookingParts';
+import CancelBookingButton from '../components/CancelBookingButton';
 import Pagination from '../components/Pagination';
 import { money, showtime } from '../lib/format';
 import { ArrowLeft, ArrowUpRight, Eye, EyeOff, MailCheck, Ticket } from 'lucide-react';
@@ -112,6 +113,7 @@ function BookingHistory({ userId }) {
         <div className="profile-ticket-stub">
           <span className="profile-ticket-status" data-status={booking.status}>{bookingStatuses[booking.status] || booking.status}</span>
           <strong>{money(booking.totalAmount)}</strong>
+          <CancelBookingButton bookingId={booking.id} status={booking.status} startsAt={booking.startTime} />
           <Link to={'/bookings/' + booking.id + '/result'} aria-label={'Xem vé ' + booking.bookingCode}>Xem vé <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" /></Link>
         </div>
       </li>)}</ul> : <p>Chưa có vé trong lịch sử.</p>}

@@ -2,7 +2,7 @@ import { CalendarDays, Clapperboard, MapPin } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams, Link } from 'react-router';
 import { cinemaApi, isMock } from '../lib/cinema-api';
-import { changeFilters, pageNumber, vietnamDate, vietnamTime } from '../lib/catalog-query';
+import { changeFilters, pageNumber, timeSlots, vietnamDate, vietnamTime } from '../lib/catalog-query';
 import { QueryState } from './BookingParts';
 import Pagination from './Pagination';
 import QuickBookingSelect from './QuickBookingSelect';
@@ -49,7 +49,8 @@ export default function ShowtimeSchedule({movieId}){
  const filmOptions = groupSessions(base.filter(s=>vietnamDate(s.startsAt)===date),'movieId').map(group=>group[0].movie);
  const formats=[...new Set(base.map(s=>s.format))];
  const format=formats.includes(params.get('format'))?params.get('format'):'';
- const filters={movieId:selectedMovie || undefined,cinemaId,date,format,status:'on_sale',sort:'startTime',page:pageNumber(params.get('page')),pageSize:20};
+ const timeSlot=timeSlots.find(([value])=>value===params.get('timeSlot'))?.[0] ?? '';
+ const filters={movieId:selectedMovie || undefined,cinemaId,date,format,timeSlot,status:'on_sale',sort:'startTime',page:pageNumber(params.get('page')),pageSize:20};
  const result=useQuery({queryKey:['showtime-page',filters],queryFn:({signal})=>cinemaApi.getShowtimePage(filters,signal),enabled:all.isSuccess});
  function update(key,value){setParams(changeFilters(params,{[key]:value}),{preventScrollReset:true});}
  const sessions=result.data?.data||[];
@@ -88,6 +89,11 @@ export default function ShowtimeSchedule({movieId}){
   <div className="schedule-filters">
   {movieId && <div className="date-strip" role="group" aria-label="Ngày chiếu">{dates.map(d=>{const parts=dateParts(d);return <button key={d} aria-label={parts.label+', '+parts.date+', '+parts.weekday} aria-pressed={date===d} onClick={()=>update('date',d)}><span className="date-caption">{parts.label}</span><span className="date-value">{parts.date}</span><span className="date-weekday">{parts.weekday}</span></button>;})}</div>}
   <div className="schedule-format-filters" role="group" aria-label="Định dạng chiếu"><strong>Định dạng</strong>{['',...formats].map(f=><button key={f} data-format={f} aria-pressed={f===format} onClick={()=>update('format',f)}>{f||'Tất cả'}</button>)}</div>
+  <label className="schedule-cinema-filter"><span>Khung giờ</span>
+   <select value={timeSlot} onChange={event=>update('timeSlot',event.target.value)}>
+    {timeSlots.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+   </select>
+  </label>
   {movieId && <label className="schedule-cinema-filter"><span>Rạp</span>
    <CinemaSelect cinemas={cinemas.data} value={cinemaId} onChange={value=>update('cinemaId',value)} />
   </label>}
