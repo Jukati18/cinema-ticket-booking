@@ -236,7 +236,7 @@ paths:
         Returns a 15-minute access token (keep it in memory only) and sets the `cinema_refresh` cookie
         (`HttpOnly`, `SameSite=Strict`, `Path=/auth`, `Secure` when `COOKIE_SECURE=true`).
         An unverified account receives `403 EMAIL_NOT_VERIFIED` and a new verification email.
-        Stricter authentication rate limit applies.
+        Stricter authentication rate limit applies. Responses send `Cache-Control: no-store`.
       security: []
       requestBody:
         required: true
@@ -282,7 +282,7 @@ paths:
       description: |
         Reads the `cinema_refresh` cookie, rotates it and returns a new access token. The request `Origin` header, when present,
         must be in `AUTH_ALLOWED_ORIGINS` (CSRF protection for cookie endpoints). Reusing an already rotated refresh token
-        revokes the whole token family (`401 REFRESH_TOKEN_REUSED`).
+        revokes the whole token family (`401 REFRESH_TOKEN_REUSED`). Responses send `Cache-Control: no-store`.
       security:
         - RefreshCookieAuth: []
       responses:
@@ -455,12 +455,15 @@ paths:
       tags: [Account]
       operationId: getMyProfile
       summary: Get the current user's profile
+      description: "Responses send `Cache-Control: no-store`."
       security:
         - BearerAuth: []
       responses:
         "200":
           description: Filtered current-user profile
           headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
           content:
@@ -487,7 +490,9 @@ paths:
       tags: [Account]
       operationId: updateMyProfile
       summary: Update the current user's editable profile fields
-      description: "Only `fullName` and `phone` are editable. Use `phone: null` to remove the phone number."
+      description: |
+        Only `fullName` and `phone` are editable. Use `phone: null` to remove the phone number.
+        Responses send `Cache-Control: no-store`.
       security:
         - BearerAuth: []
       requestBody:
@@ -500,6 +505,8 @@ paths:
         "200":
           description: Updated filtered profile
           headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
             X-Request-Id:
               $ref: "#/components/headers/XRequestId"
           content:
@@ -3817,6 +3824,8 @@ components:
     AuthSession:
       description: Signed in. The `cinema_refresh` cookie is set or rotated.
       headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
         X-Request-Id:
           $ref: "#/components/headers/XRequestId"
         Set-Cookie:

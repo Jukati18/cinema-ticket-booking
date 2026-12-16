@@ -119,6 +119,31 @@ describe('Catalog public endpoints (/api/v1/cinemas, /api/v1/movies)', () => {
       expect(ascRes.body.data.map((m) => m.id)).toEqual([...descRes.body.data.map((m) => m.id)].reverse());
     });
 
+    it('binds the search text and treats SQL pattern characters as literal title text', async () => {
+      const id = randomUUID();
+      const title = "L'été 52%_Test";
+      await testDb('movies').insert({ id, title, synopsis: 'Catalog fixture', duration_minutes: 90, age_classification: 'P', status: 'active' });
+      const queries = [];
+      const collectSearch = (query) => {
+        if (query.sql.includes('ILIKE')) queries.push(query);
+      };
+      testDb.on('query', collectSearch);
+
+      try {
+        const response = await request(app).get('/api/v1/movies').query({ q: title, sort: 'title' });
+        expect(response.status).toBe(200);
+        expect(response.body.data.map((movie) => movie.id)).toEqual([id]);
+        expect(queries).not.toHaveLength(0);
+        for (const query of queries) {
+          expect(query.sql).not.toContain(title);
+          expect(query.bindings).toContain("%L'été 52\\%\\_Test%");
+        }
+      } finally {
+        testDb.off('query', collectSearch);
+        await testDb('movies').where({ id }).del();
+      }
+    });
+
     it('filters active movies by releaseStatus (now_showing vs coming_soon) before pagination', async () => {
       const comingSoonId = randomUUID();
       await testDb('movies').insert({

@@ -32,6 +32,7 @@ describe('profile routes', () => {
     const { app, authService } = appWith();
     const response = await request(app).get('/me');
     expect(response.status).toBe(401);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.error.code).toBe('UNAUTHENTICATED');
     expect(response.body.error.requestId).toBe(response.headers['x-request-id']);
     expect(authService.getProfile).not.toHaveBeenCalled();
@@ -41,6 +42,7 @@ describe('profile routes', () => {
     const { app, authService } = appWith();
     const response = await request(app).get('/me').set('Authorization', 'Bearer valid-token');
     expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.data.user).toEqual(profile);
     expect(JSON.stringify(response.body)).not.toMatch(/password|hash|token/i);
     expect(authService.getProfile).toHaveBeenCalledWith(profile.id);
@@ -53,6 +55,7 @@ describe('profile routes', () => {
       .set('Authorization', 'Bearer valid-token')
       .send({ fullName: '  An Nguyen  ', phone: null });
     expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.data.user).toMatchObject({ fullName: 'An Nguyen', phone: null });
     expect(authService.updateProfile).toHaveBeenCalledWith(profile.id, { fullName: 'An Nguyen', phone: null });
   });
@@ -70,6 +73,7 @@ describe('profile routes', () => {
     const { app, authService } = appWith();
     const response = await request(app).patch('/me').set('Authorization', 'Bearer valid-token').send(body);
     expect(response.status).toBe(400);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
     expect(authService.updateProfile).not.toHaveBeenCalled();
   });

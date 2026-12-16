@@ -53,6 +53,7 @@ describe('AudiencePage (/admin/audience — SCRUM-43)', () => {
   });
 
   it('displays audience list with booking codes and check-in statuses when supported', async () => {
+    const customerName = 'Nguyễn Văn An <em>khách mời</em>';
     adminApi.getShowtimeAudience.mockResolvedValue({
       supported: true,
       audience: [
@@ -61,7 +62,7 @@ describe('AudiencePage (/admin/audience — SCRUM-43)', () => {
           seatCode: 'B01',
           seatType: 'vip',
           bookingCode: 'CB7K3M9P',
-          customerName: 'Nguyễn Văn An',
+          customerName,
           maskedPhone: '090****001',
           checkInStatus: 'used',
           checkedInAt: '2026-12-20T11:45:00.000Z',
@@ -83,6 +84,7 @@ describe('AudiencePage (/admin/audience — SCRUM-43)', () => {
 
     const table = await screen.findByRole('table');
     expect(within(table).getByText('B01')).toBeInTheDocument();
+    expect(within(table).getByText(customerName)).toBeInTheDocument();
     expect(within(table).getByText('B02')).toBeInTheDocument();
     expect(within(table).getAllByText('CB7K3M9P')).toHaveLength(2);
     expect(within(table).getByText('Đã check-in')).toBeInTheDocument();

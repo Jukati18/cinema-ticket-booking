@@ -134,6 +134,11 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
     return request(app).post('/auth/refresh').set('Cookie', cookie);
   }
 
+  function refreshCookie(response) {
+    expect(response.status).toBe(200);
+    return response.headers['set-cookie'][0].split(';')[0];
+  }
+
   it('lists paginated sanitized user records only for admins', async () => {
     expect((await get('/users')).status).toBe(401);
     for (const role of ['manager', 'staff', 'customer']) {
@@ -169,9 +174,8 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
     const second = await loginTarget();
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    const cookie = (response) => response.headers['set-cookie'][0].split(';')[0];
     const [locked, racingLogin, racingRefresh] = await Promise.all([
-      patchUser(target.id, { status: 'locked' }), loginTarget(), refresh(cookie(first)),
+      patchUser(target.id, { status: 'locked' }), loginTarget(), refresh(refreshCookie(first)),
     ]);
     expect(locked.status).toBe(200);
     const live = await db('refresh_tokens').where({ user_id: target.id }).whereNull('revoked_at')
@@ -181,9 +185,26 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
     const unlocked = await patchUser(target.id, { status: 'active' });
     expect(unlocked.body.data.status).toBe('active');
     for (const session of [first, second, racingLogin, racingRefresh].filter((response) => response.status === 200)) {
-      expect((await refresh(cookie(session))).status).toBe(401);
+      expect((await refresh(refreshCookie(session))).status).toBe(401);
     }
     expect((await loginTarget()).status).toBe(200);
+  });
+
+  it('revokes a reused refresh token family and preserves an independent session', async () => {
+    const original = refreshCookie(await loginTarget());
+    const independent = refreshCookie(await loginTarget());
+    const replacement = refreshCookie(await refresh(original));
+
+    const reused = await refresh(original);
+    expect(reused.status).toBe(401);
+    expect(reused.body.error.code).toBe('REFRESH_TOKEN_REUSED');
+    expect(reused.body.error.requestId).toBe(reused.headers['x-request-id']);
+    expect(reused.headers['set-cookie']).toBeUndefined();
+
+    const revoked = await refresh(replacement);
+    expect(revoked.status).toBe(401);
+    expect(revoked.body.error.code).toBe('REFRESH_TOKEN_REUSED');
+    expect((await refresh(independent)).status).toBe(200);
   });
 
   it('returns only eligible tickets and masked contact fields within the assigned cinema', async () => {

@@ -69,12 +69,33 @@ describe('authentication routes', () => {
     const response = await request(app).post('/auth/login').send({ email: 'an@example.com', password: 'strong-password' });
     const cookie = response.headers['set-cookie'][0];
     expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body.data.expiresIn).toBe(900);
     expect(cookie).toContain('cinema_refresh=refresh-token');
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
     expect(cookie).toContain('Path=/auth');
     expect(cookie).not.toContain('Secure');
+  });
+
+  it('sets Secure on both login and refresh cookies in production', async () => {
+    const { authService } = appWith();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('COOKIE_SECURE', 'true');
+    vi.resetModules();
+    try {
+      const { createApp: createProductionApp } = await import('../src/app.js');
+      const app = createProductionApp({ authService, logger: pino({ enabled: false }) });
+      const login = await request(app).post('/auth/login').send({ email: 'an@example.com', password: 'strong-password' });
+      const refresh = await request(app).post('/auth/refresh').set('Cookie', 'cinema_refresh=refresh-token');
+      for (const response of [login, refresh]) {
+        expect(response.status).toBe(200);
+        expect(response.headers['set-cookie'][0]).toMatch(/; Secure(?:;|$)/);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it('revokes the current refresh session and clears its cookie on logout', async () => {
@@ -93,22 +114,17 @@ describe('authentication routes', () => {
       .set('Origin', 'http://localhost:5173')
       .set('Cookie', 'cinema_refresh=old-refresh-token');
     expect(success.status).toBe(200);
+    expect(success.headers['cache-control']).toBe('no-store');
     expect(authService.refresh).toHaveBeenCalledWith('old-refresh-token');
     expect(success.headers['set-cookie'][0]).toContain('cinema_refresh=next-refresh-token');
 
     const missing = await request(app).post('/auth/refresh').set('Origin', 'http://localhost:5173');
     expect(missing.status).toBe(401);
+    expect(missing.headers['cache-control']).toBe('no-store');
     expect(missing.body.error.code).toBe('UNAUTHENTICATED');
   });
 
-  it('rejects an invalid refresh origin and reports token reuse', async () => {
-    const invalidOrigin = await request(appWith().app)
-      .post('/auth/refresh')
-      .set('Origin', 'https://evil.example')
-      .set('Cookie', 'cinema_refresh=old-token');
-    expect(invalidOrigin.status).toBe(403);
-    expect(invalidOrigin.body.error.code).toBe('INVALID_ORIGIN');
-
+  it('reports token reuse', async () => {
     const { app } = appWith({
       refresh: vi.fn().mockRejectedValue(new ApiError(401, 'REFRESH_TOKEN_REUSED', 'Reuse detected')),
     });

@@ -3,6 +3,8 @@ import pino from 'pino';
 const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
+  "req.headers['x-api-key']",
+  "req.headers['x-booking-token']",
   'req.body.password',
   'req.body.qrToken',
   'res.headers.set-cookie',

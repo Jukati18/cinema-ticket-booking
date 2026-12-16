@@ -8,7 +8,15 @@ describe('Pino redaction', () => {
     const destination = new Writable({ write(chunk, _encoding, callback) { output += chunk.toString(); callback(); } });
     const logger = createLogger(destination);
     logger.info({
-      req: { headers: { authorization: 'Bearer secret-access', cookie: 'cinema_refresh=secret-refresh' }, body: { password: 'secret-password' } },
+      req: {
+        headers: {
+          authorization: 'Bearer secret-access',
+          cookie: 'cinema_refresh=secret-refresh',
+          'x-api-key': 'secret-service-key',
+          'x-booking-token': 'secret-booking-token',
+        },
+        body: { password: 'secret-password' },
+      },
       accessToken: 'secret-access',
       refreshToken: 'secret-refresh',
     }, 'redaction check');
@@ -16,6 +24,8 @@ describe('Pino redaction', () => {
     expect(output).not.toContain('secret-password');
     expect(output).not.toContain('secret-access');
     expect(output).not.toContain('secret-refresh');
+    expect(output).not.toContain('secret-service-key');
+    expect(output).not.toContain('secret-booking-token');
     expect(output).toContain('[REDACTED]');
   });
 });
