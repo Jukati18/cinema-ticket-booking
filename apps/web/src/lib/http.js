@@ -14,7 +14,8 @@ export function createRequester(transport=(...args)=>fetch(...args),baseUrl=impo
  return async function request(path,{signal,...options}={}) {
   const controller=new AbortController(); const timeout=setTimeout(()=>controller.abort(),12000);
   try {
-   const response=await transport(`${base}${path}`,{...options,signal:signal?AbortSignal.any([signal,controller.signal]):controller.signal,headers:{'Content-Type':'application/json',...options.headers}});
+   const headers = { ...(options.body != null ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
+   const response=await transport(`${base}${path}`,{...options,signal:signal?AbortSignal.any([signal,controller.signal]):controller.signal,headers});
    if(response.status===204&&response.ok)return null;
    const body=await response.json().catch(()=>null);
    if(!response.ok)throw responseError(body,response);

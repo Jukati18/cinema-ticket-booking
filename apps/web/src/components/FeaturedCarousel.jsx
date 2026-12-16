@@ -13,6 +13,7 @@ export default function FeaturedCarousel({ movies }) {
   const [slide, setSlide] = useState(0);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [interacting, setInteracting] = useState(false);
+  const [focused, setFocused] = useState(false);
   const gesture = useRef(null);
   const dragged = useRef(false);
   const active = slide % movies.length;
@@ -23,13 +24,13 @@ export default function FeaturedCarousel({ movies }) {
   }
 
   useEffect(() => {
-    if (movies.length < 2 || trailerOpen || interacting ||
+    if (movies.length < 2 || trailerOpen || interacting || focused ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const timer = setInterval(() => {
       if (!document.hidden) setSlide(current => (current + 1) % movies.length);
     }, 6000);
     return () => clearInterval(timer);
-  }, [active, interacting, movies.length, trailerOpen]);
+  }, [active, focused, interacting, movies.length, trailerOpen]);
 
   function finishSwipe(event) {
     const start = gesture.current;
@@ -43,6 +44,10 @@ export default function FeaturedCarousel({ movies }) {
 
   return <section className="featured-carousel" aria-label="Phim nổi bật"
     onPointerEnter={() => setInteracting(true)} onPointerLeave={() => setInteracting(false)}
+    onFocus={() => setFocused(true)}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+    }}
     onKeyDown={event => {
       if (trailerOpen || event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       event.preventDefault();
@@ -71,8 +76,8 @@ export default function FeaturedCarousel({ movies }) {
             event.preventDefault();
             setSlide(index);
           }}>
-          {item.posterUrl ? <img src={item.posterUrl} alt="" width="300" height="450"
-            draggable={false} loading={Math.abs(offset) > 2 ? 'lazy' : 'eager'} /> : <Film aria-hidden="true" />}
+          {item.posterUrl && Math.abs(offset) <= 2 ? <img src={item.posterUrl} alt="" width="300" height="450"
+            draggable={false} loading={offset === 0 ? 'eager' : 'lazy'} fetchPriority={offset === 0 ? 'high' : undefined} /> : <Film aria-hidden="true" />}
           {item.ageRating && <span className="poster-labels">
             <span className={`age-rating age-${item.ageRating.toLowerCase()}`}>
               <strong>{item.ageRating}</strong>

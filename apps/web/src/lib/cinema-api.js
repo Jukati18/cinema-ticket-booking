@@ -1,10 +1,11 @@
 import { ApiError, createRequester } from './http';
-import { mockTransport } from '../mocks/contract';
 import { bookingSession } from './booking-session';
 import { accountAccessToken, authenticatedRequest } from './account-api';
 import { bookingShowtime } from './booking-dto';
 export const isMock=import.meta.env.MODE==='test' && !import.meta.env.PROD;
-const read=createRequester(isMock?mockTransport:undefined);
+const read=createRequester(isMock
+ ? (...args) => import('../mocks/contract').then(({ mockTransport }) => mockTransport(...args))
+ : undefined);
 const enc=encodeURIComponent;
 const query=params=>new URLSearchParams(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=='')).toString();
 const movieView=movie=>({
