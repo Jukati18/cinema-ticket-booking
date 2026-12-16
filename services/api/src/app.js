@@ -6,6 +6,8 @@ import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { env } from './config/env.js';
 import { db } from './db/client.js';
+import { AdminOperationsRepository } from './repositories/admin-operations.repository.js';
+import { AdminUsersRepository } from './repositories/admin-users.repository.js';
 import { AuthRepository } from './repositories/auth.repository.js';
 import { BookingsRepository } from './repositories/bookings.repository.js';
 import { BookingHistoryRepository } from './repositories/booking-history.repository.js';
@@ -15,6 +17,7 @@ import { HoldsRepository } from './repositories/holds.repository.js';
 import { PricingRepository } from './repositories/pricing.repository.js';
 import { ScreensRepository } from './repositories/screens.repository.js';
 import { ShowtimesRepository } from './repositories/showtimes.repository.js';
+import { createAdminOperationsRouter } from './routes/admin-operations.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createBookingsRouter } from './routes/bookings.routes.js';
 import { createBookingHistoryRouter } from './routes/booking-history.routes.js';
@@ -120,6 +123,12 @@ export function createApp(options = {}) {
   app.use(options.globalLimiter ?? globalRateLimit());
   app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
   app.use('/me', createProfileRouter(authService));
+  app.use('/api/v1', createAdminOperationsRouter({
+    users: new AdminUsersRepository(database),
+    operations: new AdminOperationsRepository(database),
+    showtimesService,
+    authService,
+  }));
   app.use('/api/v1', createBookingHistoryRouter(new BookingHistoryRepository(database), authService));
   app.use('/api/v1', createCatalogRouter(catalogService, authService));
   app.use('/api/v1', createScreensRouter(screensService, authService));

@@ -24,7 +24,7 @@ function repositoryWith(overrides = {}) {
     createUser: vi.fn(),
     findUserByEmail: vi.fn().mockResolvedValue({ ...baseUser, password_hash: passwordHash }),
     findUserById: vi.fn().mockResolvedValue(baseUser),
-    createRefreshToken: vi.fn().mockResolvedValue({}),
+    createRefreshToken: vi.fn().mockResolvedValue(baseUser),
     rotateRefreshToken: vi.fn(),
     updateProfile: vi.fn().mockResolvedValue(baseUser),
     ...overrides,

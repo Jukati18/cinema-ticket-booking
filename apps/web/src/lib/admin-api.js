@@ -426,75 +426,14 @@ export const adminApi = {
   },
 
   async getShowtimeAudience(showtimeId, signal) {
-    try {
-      const { data } = await authRequest(`/showtimes/${enc(showtimeId)}/audience`, { signal });
-      return { supported: true, ...data };
-    } catch (error) {
-      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
-        const seatData = await adminApi.getShowtimeSeats(showtimeId, signal);
-        return { supported: false, ...seatData };
-      }
-      throw error;
-    }
+    const { data } = await authRequest(`/showtimes/${enc(showtimeId)}/audience`, { signal });
+    return { supported: true, ...data };
   },
 
   // --- Operational Reports (UC21) ---
   async getRevenueReport({ fromDate, toDate, cinemaId, movieId } = {}, signal) {
     const qs = buildQuery({ fromDate, toDate, cinemaId, movieId });
-    try {
-      const { data } = await authRequest(`/reports/revenue${qs ? `?${qs}` : ''}`, { signal });
-      return { supported: true, ...data };
-    } catch (error) {
-      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
-        const [showtimes, screens] = await Promise.all([
-          adminApi.listShowtimes({ cinemaId, movieId, status: 'all' }, signal),
-          adminApi.listScreens(cinemaId, signal),
-        ]);
-        const seatsByRoom = new Map(screens.map((s) => [s.id, Number(s.totalSeats || 0)]));
-        const rows = showtimes
-          .filter((st) => {
-            const d = new Intl.DateTimeFormat('en-CA', {
-              timeZone: 'Asia/Ho_Chi_Minh',
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-            }).format(new Date(st.startTime));
-            if (fromDate && d < fromDate) return false;
-            if (toDate && d > toDate) return false;
-            return true;
-          })
-          .map((st) => {
-            const capacity = seatsByRoom.get(st.auditorium?.id) || 0;
-            const available = Number(st.availableSeats ?? capacity);
-            const ticketsSold = Math.max(0, capacity - available);
-            const revenueAmount = ticketsSold * Number(st.priceFromAmount || 0);
-            const occupancyRate = capacity > 0 ? Math.round((ticketsSold / capacity) * 1000) / 10 : 0;
-            return {
-              id: st.id,
-              movieTitle: st.movie?.title || '—',
-              cinemaName: st.cinema?.name || '—',
-              roomName: st.auditorium?.name || '—',
-              startTime: st.startTime,
-              ticketsSold,
-              capacity,
-              occupancyRate,
-              revenueAmount,
-            };
-          });
-        const totalRevenueAmount = rows.reduce((sum, r) => sum + r.revenueAmount, 0);
-        const ticketsSold = rows.reduce((sum, r) => sum + r.ticketsSold, 0);
-        const totalCapacity = rows.reduce((sum, r) => sum + r.capacity, 0);
-        const occupancyRate = totalCapacity > 0 ? Math.round((ticketsSold / totalCapacity) * 1000) / 10 : 0;
-        return {
-          supported: false,
-          totalRevenueAmount,
-          ticketsSold,
-          totalCapacity,
-          occupancyRate,
-          items: rows,
-        };
-      }
-      throw error;
-    }
+    const { data } = await authRequest(`/reports/revenue${qs ? `?${qs}` : ''}`, { signal });
+    return { supported: true, ...data };
   },
 };
