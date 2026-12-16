@@ -15,7 +15,7 @@ export function Summary({ show, seats = [], combos = [], total = 0, discount = 0
  const code=appliedCode !== undefined ? appliedCode : booking?.promoCode || ''; const reduction=discount || (code==='GIAM20K' ? Math.min(total,20000) : 0);
  const comboAmount = combos.reduce((sum, combo) => sum + combo.quantity * combo.price, 0);
  const seatTypeNames = { standard: 'Ghế thường', vip: 'Ghế VIP', couple: 'Ghế đôi' };
-  return <aside className="panel summary" aria-label="Tóm tắt đặt vé"><div className="summary-head">{show.movie.posterUrl && <img src={show.movie.posterUrl} alt={`Poster ${show.movie.title}`} className="summary-poster" width="88" height="128" />}<div><span className="badge blue">{show.format} · PHỤ ĐỀ</span><h2>{show.movie.title}</h2><p className="muted text-xs">{show.movie.durationMinutes} phút</p></div></div>{hold && <Timer expiresAt={hold.expiresAt} onExpire={onExpire} />}<p className="eyebrow">Chi tiết đặt vé</p><div className="summary-venue">
+  return <aside className="panel summary" aria-label="Tóm tắt đặt vé"><div className="summary-head">{show.movie.posterUrl && <img src={show.movie.posterUrl} alt={`Poster ${show.movie.title}`} className="summary-poster" width="88" height="128" loading="lazy" />}<div><span className="badge blue">{show.format} · PHỤ ĐỀ</span><h2>{show.movie.title}</h2><p className="muted text-xs">{show.movie.durationMinutes} phút</p></div></div>{hold && <Timer expiresAt={hold.expiresAt} onExpire={onExpire} />}<p className="eyebrow">Chi tiết đặt vé</p><div className="summary-venue">
     <strong>{show.cinemaName}</strong>
     {hold && show.cinema?.address && <p className="muted text-sm">{show.cinema.address}</p>}
   </div>
