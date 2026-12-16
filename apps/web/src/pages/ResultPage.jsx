@@ -1,4 +1,6 @@
 import { errorText } from '../lib/api-errors';
+import CancelBookingButton from '../components/CancelBookingButton';
+import { useAccount } from '../features/auth/use-account';
 import QRCode from 'qrcode';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router';
@@ -13,6 +15,7 @@ import { Button } from '../components/ui/button';
 
 export function Component() {
  const { bookingId } = useParams(); const navigate = useNavigate(); const { dispatch } = useBooking(); const [copyStatus, setCopyStatus] = useState('');
+ const account = useAccount();
  const lookup = useLocation().state?.lookup;
  const client = useQueryClient();
  const query = useBookingStatus(bookingId,{enabled:!lookup});
@@ -54,7 +57,7 @@ export function Component() {
  <div className="digital-pass"><div className="pass-main">
   <div className="pass-label"><Ticket size={24} className="cyan" />CineVibe Digital Pass<span className="badge blue ml-auto">{booking.showtime.format}</span></div>
   <div className="pass-content">
-   {booking.movie.posterUrl && <img src={booking.movie.posterUrl} alt={'Poster ' + booking.movie.title} width="160" height="240" />}
+   {booking.movie.posterUrl && <img src={booking.movie.posterUrl} alt={'Poster ' + booking.movie.title} width="160" height="240" loading="lazy" />}
    <div className="pass-information">
     <p className="eyebrow">{success ? 'Đặt chỗ đã xác nhận' : 'Thông tin lượt đặt'}</p>
     <h2>{booking.movie.title}</h2>
@@ -75,5 +78,5 @@ export function Component() {
    </div>
   </div>
  </div><aside className="pass-stub"><ShieldCheck size={40} /><span className="badge blue mt-4">{pending ? 'ĐANG XÁC NHẬN' : success ? 'ĐẶT CHỖ THÀNH CÔNG' : 'ĐẶT CHỖ CHƯA HOÀN TẤT'}</span>{success ? <>{!lookup && qr.map(({seat,url})=><img key={seat} className="ticket-qr" src={url} width="220" height="220" alt={`Mã QR ghế ${seat}`}/>)}<div className="reference-box"><p className="eyebrow">Mã đặt chỗ</p><div className="result-code" aria-label="Mã đặt chỗ">{booking.reference}</div><Button variant="secondary" onClick={copyReference}><Copy size={16} />Sao chép mã</Button></div><p role="status">{copyStatus || 'Lưu mã này để tra cứu vé.'}</p></> : <p className="mt-6">{pending ? 'Kết quả sẽ tự cập nhật khi có phản hồi.' : 'Vui lòng tạo một lượt đặt mới để tiếp tục.'}</p>}</aside></div>
- {isMock && <p className="notice">Đây là dữ liệu demo trong phiên trình duyệt này. Không có vé thật, email thật hoặc giao dịch tiền. QR chỉ dùng minh họa, không có giá trị vào rạp.</p>}{canRetryPayment && <Button disabled={retrying} onClick={retryPayment}>{retrying ? 'Đang thử lại…' : 'Thử lại thanh toán'}</Button>}{retryError && <p role="alert">{retryError}</p>}{!pending && <div className="actions"><Button onClick={() => { dispatch({ type: 'RESET' }); navigate('/movies'); }}>{success ? 'Về danh sách phim' : 'Đặt lại vé'}</Button></div>}</section>}</QueryState></>;
+ {isMock && <p className="notice">Đây là dữ liệu demo trong phiên trình duyệt này. Không có vé thật, email thật hoặc giao dịch tiền. QR chỉ dùng minh họa, không có giá trị vào rạp.</p>}{canRetryPayment && <Button disabled={retrying} onClick={retryPayment}>{retrying ? 'Đang thử lại…' : 'Thử lại thanh toán'}</Button>}{retryError && <p role="alert">{retryError}</p>}{!pending && <div className="actions">{!lookup && account?.user.role === 'customer' && <CancelBookingButton bookingId={bookingId} status={booking.status} startsAt={booking.showtime.startsAt} />}<Button onClick={() => { dispatch({ type: 'RESET' }); navigate('/movies'); }}>{success ? 'Về danh sách phim' : 'Đặt lại vé'}</Button></div>}</section>}</QueryState></>;
 }

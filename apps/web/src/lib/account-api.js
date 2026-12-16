@@ -96,6 +96,13 @@ export const accountApi = {
     if (session) setSession({ ...session, user: data.user });
     return data.user;
   },
+  async cancelBooking(bookingId, idempotencyKey) {
+    const { data } = await authenticatedRequest(request, '/bookings/' + encodeURIComponent(bookingId) + '/cancellation', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+    return data;
+  },
   getHistory(page, signal) {
     return authenticatedRequest(request, '/me/bookings?page=' + page + '&pageSize=10', { signal });
   },
