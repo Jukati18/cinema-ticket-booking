@@ -13,6 +13,10 @@ const schema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
   COOKIE_SECURE: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   AUTH_ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
+  PUBLIC_WEB_URL: z.preprocess(
+    (value) => (typeof value === 'string' ? value.trim() || undefined : value),
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
   GLOBAL_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   GLOBAL_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
@@ -35,8 +39,10 @@ const schema = z.object({
 });
 
 const parsed = schema.parse(process.env);
+const allowedOrigins = parsed.AUTH_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean);
 
 export const env = {
   ...parsed,
-  AUTH_ALLOWED_ORIGINS: parsed.AUTH_ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
+  AUTH_ALLOWED_ORIGINS: allowedOrigins,
+  PUBLIC_WEB_URL: (parsed.PUBLIC_WEB_URL ?? allowedOrigins[0] ?? 'http://localhost:5173').replace(/\/$/, ''),
 };
