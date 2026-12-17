@@ -4097,6 +4097,64 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /share/movies/{movieId}:
+    servers:
+      - url: "{apiUrl}"
+        description: Unversioned root endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    get:
+      tags: [Catalog]
+      operationId: getMovieSharePage
+      security: []
+      summary: Server-rendered movie share page (OpenGraph / Twitter Card)
+      description: |
+        Returns a server-rendered HTML page for social crawlers and link previews; the interactive application stays a client-side SPA.
+        The page contains OpenGraph and Twitter Card metadata, the movie details and up to 5 upcoming `on_sale` showtimes,
+        and a link to the web app movie page. Inactive or unknown movies return `404`. Error pages are also HTML and carry `noindex`.
+      parameters:
+        - name: movieId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "11111111-1111-4111-8111-111111111101"
+      responses:
+        "200":
+          description: HTML share page
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Hành trình giữa các vì sao | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "400":
+          description: The `movieId` is not a valid UUID (HTML error page)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Liên kết không hợp lệ | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "404":
+          description: The movie does not exist or is no longer shown (HTML error page)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Không tìm thấy phim | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   securitySchemes:
     BookingTokenAuth:
