@@ -4664,6 +4664,97 @@ components:
           type: integer
           minimum: 0
 
+    AdminBookingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bookingCode
+        - status
+        - paymentMethod
+        - refundStatus
+        - refundedAmount
+        - seatsAmount
+        - combosAmount
+        - totalAmount
+        - createdAt
+        - paidAt
+        - cancelledAt
+        - contact
+        - showtime
+        - seatLabels
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        paymentMethod:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentMethod"
+            - type: "null"
+        refundStatus:
+          $ref: "#/components/schemas/RefundStatus"
+        refundedAmount:
+          type: integer
+          minimum: 0
+        seatsAmount:
+          type: integer
+          minimum: 0
+        combosAmount:
+          type: integer
+          minimum: 0
+        totalAmount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: ["string", "null"]
+          format: date-time
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
+        contact:
+          type: object
+          description: Unmasked booking contact (back-office only).
+          required: [fullName, email, phone]
+          properties:
+            fullName:
+              type: string
+            email:
+              type: string
+            phone:
+              type: string
+        showtime:
+          type: object
+          required: [id, movieTitle, cinemaId, cinemaName, auditoriumName, format, startTime]
+          properties:
+            id:
+              type: string
+              format: uuid
+            movieTitle:
+              type: string
+            cinemaId:
+              type: string
+              format: uuid
+            cinemaName:
+              type: string
+            auditoriumName:
+              type: string
+            format:
+              $ref: "#/components/schemas/MovieFormat"
+            startTime:
+              type: string
+              format: date-time
+        seatLabels:
+          type: array
+          items:
+            type: string
+
     AdminUser:
       type: object
       required: [id, fullName, email, phone, role, status, cinemaId]
@@ -5114,6 +5205,28 @@ components:
           type: string
           examples: ["Khoa học viễn tưởng"]
 
+    CreateGenreRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples: ["Hành động"]
+
+    UpdateGenreRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples: ["Hành động – Phiêu lưu"]
+
     MovieSummary:
       type: object
       required: [id, title, posterUrl, durationMinutes, ageClassification, genres, releaseStatus]
@@ -5140,6 +5253,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Genre"
+        # Present only when the request used includeInactive=true.
+        status:
+          $ref: "#/components/schemas/MovieStatus"
 
     MovieDetail:
       type: object
@@ -5420,6 +5536,31 @@ components:
         isActive:
           type: boolean
 
+    UpdateScreenSeatsRequest:
+      type: object
+      additionalProperties: false
+      required: [seats]
+      properties:
+        seats:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: Seats to update. Seat ids must be unique within the request and must belong to the screen.
+          items:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [id]
+            description: At least one of `type` or `isActive` must be provided besides `id`.
+            properties:
+              id:
+                type: string
+                format: uuid
+              type:
+                $ref: "#/components/schemas/SeatType"
+              isActive:
+                type: boolean
+
     CreateShowtimeRequest:
       type: object
       additionalProperties: false
@@ -5614,6 +5755,10 @@ components:
           format: uuid
         movieTitle:
           type: string
+        moviePosterUrl:
+          type: ["string", "null"]
+          description: Poster URL of the movie, or `null` when none is set. May be a relative path such as `/posters/m01.jpg`.
+          examples: ["/posters/m01.jpg"]
         cinemaName:
           type: string
         auditoriumName:
@@ -6208,10 +6353,13 @@ components:
           enum: [confirmed, cancelled]
         showtime:
           type: object
-          required: [movieTitle, cinemaName, auditoriumName, format, startTime]
+          required: [movieTitle, moviePosterUrl, cinemaName, auditoriumName, format, startTime]
           properties:
             movieTitle:
               type: string
+            moviePosterUrl:
+              type: ["string", "null"]
+              description: Poster URL of the movie, or `null` when none is set.
             cinemaName:
               type: string
             auditoriumName:
