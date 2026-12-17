@@ -25,7 +25,7 @@ info:
     13. Account administration, showtime audience and revenue reporting (UC19–UC21)
     14. Movie genres (`GET/POST /genres`, `GET/PATCH/DELETE /genres/{genreId}`) and bulk screen seat updates (`PUT /screens/{screenId}/seats`)
     15. Back-office booking list (`GET /bookings`) and server-rendered movie share pages (`GET /share/movies/{movieId}`, HTML)
-    
+
     ### Frozen Conventions (v1.0)
     - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*`, `GET/PATCH /me` and `GET /share/movies/{movieId}`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
@@ -3802,6 +3802,18 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    IncludeInactive:
+      name: includeInactive
+      in: query
+      required: false
+      description: |
+        When `true`, inactive records are returned in addition to active ones, and back-office fields are included
+        (for example `isActive` on cinemas and `status` on movie summaries).
+        Intended for authenticated back-office callers (`BearerAuth`). When omitted, only active records are returned,
+        which is the default behavior described in the operation summaries.
+      schema:
+        type: boolean
+        default: false
     IdempotencyKey:
       name: Idempotency-Key
       in: header
