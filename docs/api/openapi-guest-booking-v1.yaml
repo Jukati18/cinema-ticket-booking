@@ -1402,6 +1402,81 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /screens/{screenId}/seats:
+    put:
+      tags: [Catalog]
+      operationId: updateScreenSeats
+      summary: Bulk update seat type and availability of a screen (Admin / Cinema-scoped Manager)
+      description: |
+        Admin, or the Manager assigned to the screen's cinema (cinema scope is enforced server-side).
+        Updates `type` and/or `isActive` for up to 500 existing seats in one transaction. Seat ids must be unique in the request
+        and must belong to the screen; otherwise `400 VALIDATION_ERROR` (`invalid_reference`) is returned.
+        Seats whose values would change are rejected with `409 CONFLICT` (`seat_in_use`) while they have an active hold or booking.
+        Returns the refreshed screen with its full seat layout.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: screenId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateScreenSeatsRequest"
+            example:
+              seats:
+                - id: "e1a00000-0000-4000-8000-000000000005"
+                  type: vip
+                - id: "e1a00000-0000-4000-8000-000000000006"
+                  isActive: false
+      responses:
+        "200":
+          description: Screen seats updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ScreenDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: One or more seats currently have an active hold or booking (`CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+                  message: Cannot update seats that currently have active holds or bookings
+                  details:
+                    - field: seats
+                      code: seat_in_use
+                      message: "Seat e1a00000-0000-4000-8000-000000000005 has an active hold or booking"
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /showtimes:
     get:
       tags: [Catalog]
