@@ -593,7 +593,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listMovies
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Search and list active movies (UC01)
       description: |
         Returns paginated active movies. Used for both catalog browsing and autocomplete suggestions
@@ -614,6 +614,7 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/MovieReleaseStatus"
+        - $ref: "#/components/parameters/IncludeInactive"
         - name: sort
           in: query
           description: Allow-listed sort fields (`title`, `-title`). Unknown fields return `400 INVALID_QUERY`.
@@ -708,7 +709,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getMovieById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get movie details (UC02)
       description: Returns full public details for an active movie, including genres, nullable `ageClassification`, and nullable `trailerUrl`.
       parameters:
@@ -719,6 +720,7 @@ paths:
             type: string
             format: uuid
           example: "11111111-1111-4111-8111-111111111101"
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Movie detail
@@ -1026,10 +1028,11 @@ paths:
     get:
       tags: [Catalog]
       operationId: listCinemas
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List cinemas for filtering (UC01)
       description: Returns paginated list of cinemas to populate filter dropdowns.
       parameters:
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -1113,7 +1116,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getCinemaById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get cinema details
       parameters:
         - name: cinemaId
@@ -1122,6 +1125,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Cinema detail
@@ -1220,7 +1224,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listScreens
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List active screens (auditoriums)
       parameters:
         - name: cinemaId
@@ -1229,6 +1233,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -1299,7 +1304,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getScreenById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get screen details and physical seat layout
       parameters:
         - name: screenId
@@ -1308,6 +1313,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Screen detail
@@ -2312,12 +2318,13 @@ paths:
     get:
       tags: [Combos]
       operationId: listCombos
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List active chain-wide popcorn & drink combos (UC04)
       description: |
         Returns paginated active combos (`is_active = true`) offered across the cinema chain.
         Combo selections are staged on the FE until `POST /bookings` is submitted.
       parameters:
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -2401,7 +2408,7 @@ paths:
     get:
       tags: [Combos]
       operationId: getComboById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get active combo details
       parameters:
         - name: comboId
@@ -2410,7 +2417,7 @@ paths:
           schema:
             type: string
             format: uuid
-      responses:
+        - $ref: "#/components/parameters/IncludeInactive"
         "200":
           description: Combo details
           headers:
