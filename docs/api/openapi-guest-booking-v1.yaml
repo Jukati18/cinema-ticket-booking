@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cinema Ticket Booking API – Core, Payment & Notification Services (v1)
-  version: 1.1.0
+  version: 1.2.0
   description: |
     OpenAPI 3.1 specification of the **whole v1 contract** of the Cinema Ticket Booking System: the **Core API** (public, customer, staff, manager and admin
     endpoints, including the **Guest Ticket Booking Flow** UC01–UC08, UC22, UC23) and the **Payment + Notification Services** server-to-server integrations.
@@ -23,9 +23,11 @@ info:
     11. Admin / manager management of cinemas, movies, screens, showtimes, combos and ticket prices (`POST/PATCH/DELETE` on the catalog resources, `PUT/PATCH /ticket-prices`)
     12. Verification email (`POST /internal/notifications/email-verification`)
     13. Account administration, showtime audience and revenue reporting (UC19–UC21)
-
+    14. Movie genres (`GET/POST /genres`, `GET/PATCH/DELETE /genres/{genreId}`) and bulk screen seat updates (`PUT /screens/{screenId}/seats`)
+    15. Back-office booking list (`GET /bookings`) and server-rendered movie share pages (`GET /share/movies/{movieId}`, HTML)
+    
     ### Frozen Conventions (v1.0)
-    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*`, `GET/PATCH /me` and `GET /share/movies/{movieId}`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
     - **IDs:** UUID v4 strings.
     - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
