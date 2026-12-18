@@ -41,4 +41,19 @@ describe('assertNotCoreDatabase', () => {
   it('rejects a renamed core database taken from POSTGRES_DB', () => {
     expect(() => assertNotCoreDatabase('postgres://u:p@db:5432/my_core', { POSTGRES_DB: 'my_core' })).toThrow('my_core');
   });
+
+  it('accepts a connection object with connectionString (DB_SSL=true)', () => {
+    const connection = { connectionString: paymentUrl, ssl: { rejectUnauthorized: false } };
+    expect(() => assertNotCoreDatabase(connection, {})).not.toThrow();
+  });
+
+  it('rejects the core database inside a connection object', () => {
+    const connection = { connectionString: coreUrl, ssl: { rejectUnauthorized: false } };
+    expect(() => assertNotCoreDatabase(connection, {})).toThrow('must not use the core database');
+  });
+
+  it('checks the database field of a host-based connection object', () => {
+    expect(() => assertNotCoreDatabase({ host: 'db', database: 'cinema_payment' }, {})).not.toThrow();
+    expect(() => assertNotCoreDatabase({ host: 'db', database: 'cinema_core' }, {})).toThrow('cinema_core');
+  });
 });
