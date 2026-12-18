@@ -2418,6 +2418,7 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IncludeInactive"
+      responses:
         "200":
           description: Combo details
           headers:
