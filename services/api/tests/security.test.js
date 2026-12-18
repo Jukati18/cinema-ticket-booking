@@ -131,4 +131,23 @@ describe('basic API security', () => {
     expect(limited.status).toBe(429);
     expect(limited.body.error.code).toBe('RATE_LIMITED');
   });
+
+  it('compresses large responses with gzip when the client accepts it', async () => {
+    const response = await request(createApp({ authService: authService(), logger }))
+      .get('/docs/openapi.json')
+      .set('Accept-Encoding', 'gzip');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-encoding']).toBe('gzip');
+    expect(response.body.openapi).toBeDefined();
+  });
+
+  it('does not compress responses when the client sends no supported encoding', async () => {
+    const response = await request(createApp({ authService: authService(), logger }))
+      .get('/docs/openapi.json')
+      .set('Accept-Encoding', 'identity');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-encoding']).toBeUndefined();
+  });
 });

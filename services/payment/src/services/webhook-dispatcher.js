@@ -1,12 +1,18 @@
 import { logger as defaultLogger } from '../utils/logger.js';
 import { signWebhook } from '../utils/webhook-signature.js';
 
+// Cloud free tiers sleep when idle; UPSTREAM_TIMEOUT_MS (default 15000) avoids 504 on cold start.
+function defaultTimeoutMs() {
+  const parsed = Number(process.env.UPSTREAM_TIMEOUT_MS);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 15000;
+}
+
 // Sends signed webhooks to Core. Retries network errors, 5xx and 429; never throws.
 export function createWebhookDispatcher({
   url,
   secret,
   fetchImpl = fetch,
-  timeoutMs = 5000,
+  timeoutMs = defaultTimeoutMs(),
   maxAttempts = 3,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => new Date(),

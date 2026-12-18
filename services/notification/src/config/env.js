@@ -8,6 +8,9 @@ const schema = z.object({
   INTERNAL_API_KEY: z.string().min(16).default('local-notification-api-key-change-me'),
   SMTP_HOST: z.string().min(1).default('127.0.0.1'),
   SMTP_PORT: z.coerce.number().int().positive().max(65535).default(1025),
+  // Optional SMTP credentials for cloud providers; leave empty for Mailpit.
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
   SMTP_SECURE: z
     .enum(['true', 'false'])
     .default('false')

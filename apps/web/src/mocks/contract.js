@@ -44,7 +44,7 @@ async function bookingDTO(id,masked=false){
 }
 
 export async function mockTransport(url,options={}){
- const u=new URL(url),path=u.pathname.replace(/^\/api\/v1/,'');const method=options.method||'GET';const headers=new Headers(options.headers);const body=options.body?JSON.parse(options.body):{};const params=u.searchParams;
+ const u=new URL(url,'http://localhost'),path=u.pathname.replace(/^\/api\/v1/,'');const method=options.method||'GET';const headers=new Headers(options.headers);const body=options.body?JSON.parse(options.body):{};const params=u.searchParams;
  if(!u.pathname.startsWith('/api/v1/'))return fail('NOT_FOUND',404);
  options.signal?.throwIfAborted();
  try{

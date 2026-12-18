@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cinema Ticket Booking API – Core, Payment & Notification Services (v1)
-  version: 1.1.0
+  version: 1.2.0
   description: |
     OpenAPI 3.1 specification of the **whole v1 contract** of the Cinema Ticket Booking System: the **Core API** (public, customer, staff, manager and admin
     endpoints, including the **Guest Ticket Booking Flow** UC01–UC08, UC22, UC23) and the **Payment + Notification Services** server-to-server integrations.
@@ -23,9 +23,11 @@ info:
     11. Admin / manager management of cinemas, movies, screens, showtimes, combos and ticket prices (`POST/PATCH/DELETE` on the catalog resources, `PUT/PATCH /ticket-prices`)
     12. Verification email (`POST /internal/notifications/email-verification`)
     13. Account administration, showtime audience and revenue reporting (UC19–UC21)
+    14. Movie genres (`GET/POST /genres`, `GET/PATCH/DELETE /genres/{genreId}`) and bulk screen seat updates (`PUT /screens/{screenId}/seats`)
+    15. Back-office booking list (`GET /bookings`) and server-rendered movie share pages (`GET /share/movies/{movieId}`, HTML)
 
     ### Frozen Conventions (v1.0)
-    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*` and `GET/PATCH /me`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
+    - **Base URL:** `{apiUrl}/api/v1` (except `GET /health`, `/auth/*`, `GET/PATCH /me` and `GET /share/movies/{movieId}`, which are unprefixed/unversioned; Payment Service uses `{paymentApiUrl}/api/v1`; Notification Service uses `{notificationApiUrl}/api/v1`).
     - **JSON naming:** `camelCase` fields; lowercase `snake_case` enums (except movie formats `2D`, `3D`, `IMAX`).
     - **IDs:** UUID v4 strings.
     - **Money:** Integer VND, no decimals; field names end in `Amount` (`priceAmount`, `totalAmount`, etc.).
@@ -591,7 +593,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listMovies
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Search and list active movies (UC01)
       description: |
         Returns paginated active movies. Used for both catalog browsing and autocomplete suggestions
@@ -612,6 +614,7 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/MovieReleaseStatus"
+        - $ref: "#/components/parameters/IncludeInactive"
         - name: sort
           in: query
           description: Allow-listed sort fields (`title`, `-title`). Unknown fields return `400 INVALID_QUERY`.
@@ -706,7 +709,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getMovieById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get movie details (UC02)
       description: Returns full public details for an active movie, including genres, nullable `ageClassification`, and nullable `trailerUrl`.
       parameters:
@@ -717,6 +720,7 @@ paths:
             type: string
             format: uuid
           example: "11111111-1111-4111-8111-111111111101"
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Movie detail
@@ -825,14 +829,210 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /genres:
+    get:
+      tags: [Catalog]
+      operationId: listGenres
+      security: []
+      summary: List movie genres
+      description: Returns paginated movie genres. Public; no credential is required.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of genres
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Genre"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "22222222-2222-4222-8222-222222222202"
+                    name: "Khoa học viễn tưởng"
+                meta:
+                  page: 1
+                  pageSize: 20
+                  totalItems: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Catalog]
+      operationId: createGenre
+      summary: Create a movie genre (Admin)
+      description: Admin only. Genre names are unique; a duplicate name returns `409 CONFLICT`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGenreRequest"
+            example:
+              name: "Hành động"
+      responses:
+        "201":
+          description: Genre created
+          headers:
+            Location:
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Genre"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /genres/{genreId}:
+    get:
+      tags: [Catalog]
+      operationId: getGenreById
+      security: []
+      summary: Get genre details
+      parameters:
+        - name: genreId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Genre detail
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Genre"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Catalog]
+      operationId: updateGenre
+      summary: Rename a movie genre (Admin)
+      description: Admin only. The new name must be unique; a duplicate name returns `409 CONFLICT`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: genreId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGenreRequest"
+            example:
+              name: "Hành động – Phiêu lưu"
+      responses:
+        "200":
+          description: Genre updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Genre"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Catalog]
+      operationId: deleteGenre
+      summary: Delete a genre not attached to any movie (Admin)
+      description: Admin only. A genre that is still attached to movies returns `409 CONFLICT`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: genreId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Genre deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /cinemas:
     get:
       tags: [Catalog]
       operationId: listCinemas
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List cinemas for filtering (UC01)
       description: Returns paginated list of cinemas to populate filter dropdowns.
       parameters:
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -916,7 +1116,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getCinemaById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get cinema details
       parameters:
         - name: cinemaId
@@ -925,6 +1125,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Cinema detail
@@ -1023,7 +1224,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: listScreens
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List active screens (auditoriums)
       parameters:
         - name: cinemaId
@@ -1032,6 +1233,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -1102,7 +1304,7 @@ paths:
     get:
       tags: [Catalog]
       operationId: getScreenById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get screen details and physical seat layout
       parameters:
         - name: screenId
@@ -1111,6 +1313,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Screen detail
@@ -1202,6 +1405,81 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /screens/{screenId}/seats:
+    put:
+      tags: [Catalog]
+      operationId: updateScreenSeats
+      summary: Bulk update seat type and availability of a screen (Admin / Cinema-scoped Manager)
+      description: |
+        Admin, or the Manager assigned to the screen's cinema (cinema scope is enforced server-side).
+        Updates `type` and/or `isActive` for up to 500 existing seats in one transaction. Seat ids must be unique in the request
+        and must belong to the screen; otherwise `400 VALIDATION_ERROR` (`invalid_reference`) is returned.
+        Seats whose values would change are rejected with `409 CONFLICT` (`seat_in_use`) while they have an active hold or booking.
+        Returns the refreshed screen with its full seat layout.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: screenId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateScreenSeatsRequest"
+            example:
+              seats:
+                - id: "e1a00000-0000-4000-8000-000000000005"
+                  type: vip
+                - id: "e1a00000-0000-4000-8000-000000000006"
+                  isActive: false
+      responses:
+        "200":
+          description: Screen seats updated
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ScreenDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: One or more seats currently have an active hold or booking (`CONFLICT`)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+                  message: Cannot update seats that currently have active holds or bookings
+                  details:
+                    - field: seats
+                      code: seat_in_use
+                      message: "Seat e1a00000-0000-4000-8000-000000000005 has an active hold or booking"
+                  requestId: b6f1c7e2-3f4a-4c0e-9a55-1f2d5d0c9a11
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2040,12 +2318,13 @@ paths:
     get:
       tags: [Combos]
       operationId: listCombos
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: List active chain-wide popcorn & drink combos (UC04)
       description: |
         Returns paginated active combos (`is_active = true`) offered across the cinema chain.
         Combo selections are staged on the FE until `POST /bookings` is submitted.
       parameters:
+        - $ref: "#/components/parameters/IncludeInactive"
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -2129,7 +2408,7 @@ paths:
     get:
       tags: [Combos]
       operationId: getComboById
-      security: []
+      security: [{}, { BearerAuth: [] }]
       summary: Get active combo details
       parameters:
         - name: comboId
@@ -2138,6 +2417,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/IncludeInactive"
       responses:
         "200":
           description: Combo details
@@ -2362,6 +2642,107 @@ paths:
           $ref: "#/components/responses/InternalError"
 
   /bookings:
+    get:
+      tags: [Admin Operations]
+      operationId: listBookings
+      summary: List bookings for back-office (Admin / Manager)
+      description: |
+        Admin and Manager only (Staff cannot call it). Returns paginated bookings with the booking contact, showtime snapshot and seat labels.
+        Cinema scope is resolved server-side from `cinemaId`, else from the cinema of `showtimeId`, else from the caller's assigned cinema.
+        A Manager can only read bookings of their own cinema; out-of-scope cinemas or showtimes return 404.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: cinemaId
+          in: query
+          description: Restrict the list to one cinema.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: showtimeId
+          in: query
+          description: Restrict the list to one showtime.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: Filter by booking status. Unknown values return `400 INVALID_QUERY`.
+          required: false
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+        - name: q
+          in: query
+          description: Free-text search term (1–100 characters).
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Paginated list of bookings
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminBookingSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+              example:
+                data:
+                  - id: "0a8e5d71-92bc-4c13-b0f4-6d1e7a3c8b22"
+                    bookingCode: "CB7K3M9P"
+                    status: confirmed
+                    paymentMethod: mock_card
+                    refundStatus: none
+                    refundedAmount: 0
+                    seatsAmount: 190000
+                    combosAmount: 55000
+                    totalAmount: 245000
+                    createdAt: "2026-11-30T03:02:00.000Z"
+                    paidAt: "2026-11-30T03:04:10.000Z"
+                    cancelledAt: null
+                    contact:
+                      fullName: "Nguyễn Văn An"
+                      email: "guest08@example.test"
+                      phone: "0901000008"
+                    showtime:
+                      id: "5b1d2c9e-6a41-4f0e-8d3a-0c7f1e2a9b04"
+                      movieTitle: "Bí mật thành phố"
+                      cinemaId: "33333333-3333-4333-8333-333333333301"
+                      cinemaName: "Cinema Quận 1"
+                      auditoriumName: "Phòng 01"
+                      format: "2D"
+                      startTime: "2026-11-30T07:00:00.000Z"
+                    seatLabels: ["B01", "B02"]
+                meta:
+                  page: 1
+                  pageSize: 20
+                  totalItems: 1
+                  totalPages: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       tags: [Bookings & Payments]
       operationId: createBooking
@@ -3724,6 +4105,64 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /share/movies/{movieId}:
+    servers:
+      - url: "{apiUrl}"
+        description: Unversioned root endpoint
+        variables:
+          apiUrl:
+            default: http://localhost:3001
+    get:
+      tags: [Catalog]
+      operationId: getMovieSharePage
+      security: []
+      summary: Server-rendered movie share page (OpenGraph / Twitter Card)
+      description: |
+        Returns a server-rendered HTML page for social crawlers and link previews; the interactive application stays a client-side SPA.
+        The page contains OpenGraph and Twitter Card metadata, the movie details and up to 5 upcoming `on_sale` showtimes,
+        and a link to the web app movie page. Inactive or unknown movies return `404`. Error pages are also HTML and carry `noindex`.
+      parameters:
+        - name: movieId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "11111111-1111-4111-8111-111111111101"
+      responses:
+        "200":
+          description: HTML share page
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Hành trình giữa các vì sao | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "400":
+          description: The `movieId` is not a valid UUID (HTML error page)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Liên kết không hợp lệ | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "404":
+          description: The movie does not exist or is no longer shown (HTML error page)
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            text/html:
+              schema:
+                type: string
+              example: "<!doctype html><html lang=\"vi\"><head><title>Không tìm thấy phim | Cinema Ticket Booking</title></head><body>…</body></html>"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   securitySchemes:
     BookingTokenAuth:
@@ -3800,6 +4239,18 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    IncludeInactive:
+      name: includeInactive
+      in: query
+      required: false
+      description: |
+        When `true`, inactive records are returned in addition to active ones, and back-office fields are included
+        (for example `isActive` on cinemas and `status` on movie summaries).
+        Intended for authenticated back-office callers (`BearerAuth`). When omitted, only active records are returned,
+        which is the default behavior described in the operation summaries.
+      schema:
+        type: boolean
+        default: false
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -4213,6 +4664,97 @@ components:
         totalAmount:
           type: integer
           minimum: 0
+
+    AdminBookingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bookingCode
+        - status
+        - paymentMethod
+        - refundStatus
+        - refundedAmount
+        - seatsAmount
+        - combosAmount
+        - totalAmount
+        - createdAt
+        - paidAt
+        - cancelledAt
+        - contact
+        - showtime
+        - seatLabels
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingCode:
+          type: string
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        paymentMethod:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentMethod"
+            - type: "null"
+        refundStatus:
+          $ref: "#/components/schemas/RefundStatus"
+        refundedAmount:
+          type: integer
+          minimum: 0
+        seatsAmount:
+          type: integer
+          minimum: 0
+        combosAmount:
+          type: integer
+          minimum: 0
+        totalAmount:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+        paidAt:
+          type: ["string", "null"]
+          format: date-time
+        cancelledAt:
+          type: ["string", "null"]
+          format: date-time
+        contact:
+          type: object
+          description: Unmasked booking contact (back-office only).
+          required: [fullName, email, phone]
+          properties:
+            fullName:
+              type: string
+            email:
+              type: string
+            phone:
+              type: string
+        showtime:
+          type: object
+          required: [id, movieTitle, cinemaId, cinemaName, auditoriumName, format, startTime]
+          properties:
+            id:
+              type: string
+              format: uuid
+            movieTitle:
+              type: string
+            cinemaId:
+              type: string
+              format: uuid
+            cinemaName:
+              type: string
+            auditoriumName:
+              type: string
+            format:
+              $ref: "#/components/schemas/MovieFormat"
+            startTime:
+              type: string
+              format: date-time
+        seatLabels:
+          type: array
+          items:
+            type: string
 
     AdminUser:
       type: object
@@ -4664,6 +5206,28 @@ components:
           type: string
           examples: ["Khoa học viễn tưởng"]
 
+    CreateGenreRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples: ["Hành động"]
+
+    UpdateGenreRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          examples: ["Hành động – Phiêu lưu"]
+
     MovieSummary:
       type: object
       required: [id, title, posterUrl, durationMinutes, ageClassification, genres, releaseStatus]
@@ -4690,6 +5254,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Genre"
+        # Present only when the request used includeInactive=true.
+        status:
+          $ref: "#/components/schemas/MovieStatus"
 
     MovieDetail:
       type: object
@@ -4970,6 +5537,31 @@ components:
         isActive:
           type: boolean
 
+    UpdateScreenSeatsRequest:
+      type: object
+      additionalProperties: false
+      required: [seats]
+      properties:
+        seats:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: Seats to update. Seat ids must be unique within the request and must belong to the screen.
+          items:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [id]
+            description: At least one of `type` or `isActive` must be provided besides `id`.
+            properties:
+              id:
+                type: string
+                format: uuid
+              type:
+                $ref: "#/components/schemas/SeatType"
+              isActive:
+                type: boolean
+
     CreateShowtimeRequest:
       type: object
       additionalProperties: false
@@ -5164,6 +5756,10 @@ components:
           format: uuid
         movieTitle:
           type: string
+        moviePosterUrl:
+          type: ["string", "null"]
+          description: Poster URL of the movie, or `null` when none is set. May be a relative path such as `/posters/m01.jpg`.
+          examples: ["/posters/m01.jpg"]
         cinemaName:
           type: string
         auditoriumName:
@@ -5758,10 +6354,13 @@ components:
           enum: [confirmed, cancelled]
         showtime:
           type: object
-          required: [movieTitle, cinemaName, auditoriumName, format, startTime]
+          required: [movieTitle, moviePosterUrl, cinemaName, auditoriumName, format, startTime]
           properties:
             movieTitle:
               type: string
+            moviePosterUrl:
+              type: ["string", "null"]
+              description: Poster URL of the movie, or `null` when none is set.
             cinemaName:
               type: string
             auditoriumName:

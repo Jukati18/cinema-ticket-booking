@@ -11,9 +11,15 @@ if (!hasDatabaseUrl && fs.existsSync(rootEnvPath) && typeof process.loadEnvFile 
   process.loadEnvFile(rootEnvPath);
 }
 
+// DB_SSL=true enables TLS for managed PostgreSQL (Render, DigitalOcean).
+const databaseUrl = resolveDatabaseUrl();
+const connection = process.env.DB_SSL === 'true'
+  ? { connectionString: databaseUrl, ssl: { rejectUnauthorized: false } }
+  : databaseUrl;
+
 const base = {
   client: 'pg',
-  connection: resolveDatabaseUrl(),
+  connection,
   pool: {
     min: 0,
     max: Number(process.env.DB_POOL_MAX || 10),

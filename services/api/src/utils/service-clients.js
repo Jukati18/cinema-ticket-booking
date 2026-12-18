@@ -1,7 +1,13 @@
 import { ApiError } from '../utils/api-error.js';
 import { createServiceTokenSigner } from './service-token.js';
 
-export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+// Cloud free tiers sleep when idle; UPSTREAM_TIMEOUT_MS (default 15000) avoids 504 on cold start.
+function defaultTimeoutMs() {
+  const parsed = Number(process.env.UPSTREAM_TIMEOUT_MS);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 15000;
+}
+
+export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl = fetch, timeoutMs = defaultTimeoutMs() } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
 
   const signToken = serviceToken?.privateKeyPem ? createServiceTokenSigner(serviceToken) : null;
@@ -62,7 +68,7 @@ export function createPaymentClient({ baseUrl, apiKey, serviceToken, fetchImpl =
   };
 }
 
-export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = 5000, logger } = {}) {
+export function createNotificationClient({ baseUrl, apiKey, fetchImpl = fetch, timeoutMs = defaultTimeoutMs(), logger } = {}) {
   const root = String(baseUrl).replace(/\/$/, '');
 
   function buildHeaders(requestId) {

@@ -74,3 +74,23 @@ it.each([
   await expect(load()).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('sends only id, type and isActive for each seat when updating screen seats', async () => {
+  const screen = { id: 'screen-1', seats: [] };
+  const fetch = vi.fn().mockResolvedValueOnce(json({ data: screen }));
+  vi.stubGlobal('fetch', fetch);
+
+  await expect(adminApi.updateScreenSeats('screen-1', [
+    { id: 'seat-1', rowLabel: 'A', seatNumber: 1, rowPosition: 1, columnPosition: 1, type: 'vip', isActive: true },
+    { id: 'seat-2', rowLabel: 'A', seatNumber: 2, rowPosition: 1, columnPosition: 2, type: 'standard' },
+  ])).resolves.toEqual(screen);
+  expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/screens\/screen-1\/seats$/), expect.objectContaining({
+    method: 'PUT',
+    body: JSON.stringify({
+      seats: [
+        { id: 'seat-1', type: 'vip', isActive: true },
+        { id: 'seat-2', type: 'standard', isActive: false },
+      ],
+    }),
+  }));
+});

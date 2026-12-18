@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -29,6 +30,7 @@ import { createHoldsRouter } from './routes/holds.routes.js';
 import { createPricingRouter } from './routes/pricing.routes.js';
 import { createProfileRouter } from './routes/profile.routes.js';
 import { createScreensRouter } from './routes/screens.routes.js';
+import { createShareRouter } from './routes/share.routes.js';
 import { createShowtimesRouter } from './routes/showtimes.routes.js';
 import { globalRateLimit } from './middlewares/rate-limit.middleware.js';
 import { AuthService } from './services/auth.service.js';
@@ -104,6 +106,7 @@ export function createApp(options = {}) {
       },
     }),
   );
+  app.use(compression());
   app.route('/me').get(noStore).patch(noStore);
   app.post(['/auth/login', '/auth/refresh'], noStore);
   app.use(
@@ -128,6 +131,7 @@ export function createApp(options = {}) {
   app.use('/health', healthRouter);
   app.use('/docs', createDocsRouter());
   app.use(options.globalLimiter ?? globalRateLimit());
+  app.use('/share', createShareRouter({ catalogService, showtimesService }));
   app.use('/auth', createAuthRouter(authService, { limiter: options.authLimiter }));
   app.use('/me', createProfileRouter(authService));
   app.use('/api/v1', createAdminOperationsRouter({
