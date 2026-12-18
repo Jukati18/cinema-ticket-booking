@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process, console, Buffer, fetch, AbortSignal, setTimeout, performance, PerformanceObserver */
 /**
  * Measure CSR vs SSR page performance and verify raw HTML.
  *
