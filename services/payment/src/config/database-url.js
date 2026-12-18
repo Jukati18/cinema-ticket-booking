@@ -14,9 +14,16 @@ export function resolveDatabaseUrl(source = process.env) {
   return `postgres://${user}:${password}@${host}:${port}/cinema_payment`;
 }
 
+// Accepts a URL string or a Knex connection object ({ connectionString, ssl } when DB_SSL=true).
+function readDatabaseName(connection) {
+  const url = typeof connection === 'string' ? connection : connection?.connectionString;
+  if (url) return decodeURIComponent(new URL(url).pathname.slice(1));
+  return connection?.database ?? '';
+}
+
 // Each service owns its own database: refuse to create or use payment tables inside the core one.
-export function assertNotCoreDatabase(url, source = process.env) {
-  const database = decodeURIComponent(new URL(url).pathname.slice(1));
+export function assertNotCoreDatabase(connection, source = process.env) {
+  const database = readDatabaseName(connection);
   const coreDatabase = source.POSTGRES_DB || 'cinema_core';
   if (database === coreDatabase) {
     throw new Error(
