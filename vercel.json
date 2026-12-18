@@ -4,13 +4,13 @@
   "buildCommand": "npm run build --prefix apps/web",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/api/:path*" },
-    { "source": "/auth/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/auth/:path*" },
-    { "source": "/me", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/me" },
-    { "source": "/me/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/me/:path*" },
-    { "source": "/share/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/share/:path*" },
-    { "source": "/docs", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/docs" },
-    { "source": "/docs/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/docs/:path*" },
+    { "source": "/api/:path*", "destination": "https://cinema-ticket-booking-tyay.onrender.com/api/:path*" },
+    { "source": "/auth/:path*", "destination": "https://cinema-ticket-booking-tyay.onrender.com/auth/:path*" },
+    { "source": "/me", "destination": "https://cinema-ticket-booking-tyay.onrender.com/me" },
+    { "source": "/me/:path*", "destination": "https://cinema-ticket-booking-tyay.onrender.com/me/:path*" },
+    { "source": "/share/:path*", "destination": "https://cinema-ticket-booking-tyay.onrender.com/share/:path*" },
+    { "source": "/docs", "destination": "https://cinema-ticket-booking-tyay.onrender.com/docs" },
+    { "source": "/docs/:path*", "destination": "https://cinema-ticket-booking-tyay.onrender.com/docs/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
