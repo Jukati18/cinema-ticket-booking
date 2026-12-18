@@ -49,7 +49,7 @@ test.describe('Docker Compose E2E', () => {
 
   test('Swagger UI loads', async ({ page }) => {
     await page.goto(`${API_ORIGIN}/docs/`);
-    await expect(page.locator('.swagger-ui')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.swagger-ui').first()).toBeVisible({ timeout: 15_000 });
   });
 
   test('guest books a seat end to end', async ({ page, request }) => {
