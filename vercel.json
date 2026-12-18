@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci --prefix apps/web",
+  "buildCommand": "npm run build --prefix apps/web",
+  "outputDirectory": "apps/web/dist",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/api/:path*" },
+    { "source": "/auth/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/auth/:path*" },
+    { "source": "/me", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/me" },
+    { "source": "/me/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/me/:path*" },
+    { "source": "/share/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/share/:path*" },
+    { "source": "/docs", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/docs" },
+    { "source": "/docs/:path*", "destination": "https://REPLACE-WITH-RENDER-API-HOST.onrender.com/docs/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
