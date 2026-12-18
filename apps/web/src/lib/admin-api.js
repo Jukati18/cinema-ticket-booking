@@ -135,10 +135,6 @@ export const adminApi = {
     const payload = {
       seats: seats.map((seat) => ({
         id: seat.id,
-        rowLabel: seat.rowLabel,
-        seatNumber: seat.seatNumber,
-        rowPosition: seat.rowPosition,
-        columnPosition: seat.columnPosition,
         type: seat.type,
         isActive: Boolean(seat.isActive),
       })),
