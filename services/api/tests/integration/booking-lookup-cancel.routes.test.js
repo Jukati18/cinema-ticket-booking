@@ -154,19 +154,32 @@ describe('Booking lookup (PII masking) and policy cancellation (/api/v1/bookings
   });
 
   afterAll(async () => {
-    if (testDb) {
-      for (const stId of [farShowtimeId, soonShowtimeId].filter(Boolean)) {
-        await testDb('showtime_seats')
-          .where({ showtime_id: stId })
-          .update({ status: 'available', current_hold_id: null, current_booking_id: null });
-        await testDb('bookings').where({ showtime_id: stId }).del();
-        await testDb('seat_holds').where({ showtime_id: stId }).del();
-        await testDb('showtimes').where({ id: stId }).del();
-      }
+    if (!testDb) return;
+
+    try {
       if (testAuditoriumId) {
+        // Look up every showtime that references this auditorium instead of relying
+        // only on the tracked IDs, so no row can block the auditorium delete.
+        const showtimeIds = (
+          await testDb('showtimes').where({ auditorium_id: testAuditoriumId }).select('id')
+        ).map((row) => row.id);
+
+        if (showtimeIds.length > 0) {
+          // Child rows first, parent rows last (foreign key order)
+          await testDb('showtime_seats')
+            .whereIn('showtime_id', showtimeIds)
+            .update({ status: 'available', current_hold_id: null, current_booking_id: null });
+          await testDb('bookings').whereIn('showtime_id', showtimeIds).del();
+          await testDb('seat_holds').whereIn('showtime_id', showtimeIds).del();
+          await testDb('showtimes').whereIn('id', showtimeIds).del();
+        }
+
+        // Safe now: no showtime references the auditorium anymore
         await testDb('auditoriums').where({ id: testAuditoriumId }).del();
       }
       await testDb('idempotency_keys').where('endpoint', 'like', '%/bookings%').del();
+    } finally {
+      // Always release the connection pool, even if cleanup fails
       await testDb.destroy();
     }
   });
