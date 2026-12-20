@@ -8,6 +8,7 @@ import {
   Film,
   LogOut,
   QrCode,
+  ReceiptText,
   ShieldCheck,
   Ticket,
   Users,
@@ -33,6 +34,7 @@ const adminOnlyLinks = [
 ];
 
 const operationLinks = [
+  { to: '/admin/bookings', label: 'Đơn đặt vé', icon: ReceiptText },
   { to: '/admin/check-in', label: 'Check-in vé', icon: QrCode },
   { to: '/admin/audience', label: 'Danh sách khán giả', icon: Users },
 ];
@@ -45,6 +47,7 @@ const titles = {
   '/admin/reports': 'Báo cáo doanh thu',
   '/admin/pricing': 'Quản lý giá vé & combo',
   '/admin/users': 'Quản lý người dùng & phân quyền',
+  '/admin/bookings': 'Quản lý đơn đặt vé',
   '/admin/check-in': 'Check-in vé',
   '/admin/audience': 'Danh sách khán giả theo suất chiếu',
 };
@@ -57,6 +60,7 @@ const badges = {
   '/admin/reports': 'Reports',
   '/admin/pricing': 'Pricing & Combo',
   '/admin/users': 'Users & RBAC',
+  '/admin/bookings': 'Bookings',
   '/admin/check-in': 'Check-in',
   '/admin/audience': 'Audience',
 };

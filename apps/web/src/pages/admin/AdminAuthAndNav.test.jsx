@@ -146,6 +146,7 @@ describe('Admin authentication guard and RBAC scoping', () => {
     expect(screen.getByRole('link', { name: 'Báo cáo' })).toHaveAttribute('href', '/admin/reports');
     expect(screen.getByRole('link', { name: 'Giá vé & Combo' })).toHaveAttribute('href', '/admin/pricing');
     expect(screen.getByRole('link', { name: 'Người dùng' })).toHaveAttribute('href', '/admin/users');
+    expect(screen.getByRole('link', { name: 'Đơn đặt vé' })).toHaveAttribute('href', '/admin/bookings');
     expect(screen.getByRole('button', { name: 'Thêm rạp' })).toBeInTheDocument();
     expect(await screen.findByText('Cinema Quận 1')).toBeInTheDocument();
     expect(screen.getByText('Cinema Quận 7')).toBeInTheDocument();
@@ -195,7 +196,8 @@ describe('Admin authentication guard and RBAC scoping', () => {
 
     renderAdminRoute('/admin/check-in');
 
-    expect(await screen.findByRole('link', { name: 'Check-in vé' })).toHaveAttribute('href', '/admin/check-in');
+    expect(await screen.findByRole('link', { name: 'Đơn đặt vé' })).toHaveAttribute('href', '/admin/bookings');
+    expect(screen.getByRole('link', { name: 'Check-in vé' })).toHaveAttribute('href', '/admin/check-in');
     expect(screen.getByRole('link', { name: 'Danh sách khán giả' })).toHaveAttribute('href', '/admin/audience');
     expect(screen.queryByRole('link', { name: 'Rạp chiếu' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Phòng chiếu' })).not.toBeInTheDocument();
