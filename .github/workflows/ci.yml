@@ -148,7 +148,11 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: cp .env.example .env
-      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Start Docker Compose stack for E2E
+        env:
+          AUTH_RATE_LIMIT_MAX: '100'
+          GLOBAL_RATE_LIMIT_MAX: '1000'
+        run: docker compose up -d --build --wait --wait-timeout 180
       - run: npm ci --prefix apps/web
       - name: Install Playwright Chromium
         working-directory: apps/web
@@ -158,7 +162,8 @@ jobs:
         env:
           # Use localhost (not 127.0.0.1) to match AUTH_ALLOWED_ORIGINS.
           PLAYWRIGHT_BASE_URL: http://localhost:5173
-        run: npx playwright test e2e/compose-e2e.spec.js
+          PW_REUSE_SERVER: 'true'
+        run: npm run test:e2e
       - if: failure()
         run: docker compose logs --no-color
       - name: Upload Playwright results
