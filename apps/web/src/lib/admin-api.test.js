@@ -94,3 +94,20 @@ it('sends only id, type and isActive for each seat when updating screen seats', 
     }),
   }));
 });
+
+it('passes includeInactive=true for admin catalogs and omits unsupported date param on listBookings', async () => {
+  const fetch = vi.fn().mockImplementation(async () => json({ data: [], meta: { totalPages: 1 } }));
+  vi.stubGlobal('fetch', fetch);
+
+  await adminApi.listCinemas();
+  await adminApi.listScreens('cinema-1');
+  await adminApi.listMovies();
+  await adminApi.listCombos();
+  await adminApi.listBookings({ cinemaId: 'cinema-1', status: 'confirmed', q: 'CB7K' });
+
+  expect(fetch.mock.calls[0][0]).toMatch(/\/cinemas\?includeInactive=true&page=1&pageSize=100$/);
+  expect(fetch.mock.calls[1][0]).toMatch(/\/screens\?cinemaId=cinema-1&includeInactive=true&page=1&pageSize=100$/);
+  expect(fetch.mock.calls[2][0]).toMatch(/\/movies\?includeInactive=true&page=1&pageSize=100$/);
+  expect(fetch.mock.calls[3][0]).toMatch(/\/combos\?includeInactive=true&page=1&pageSize=100$/);
+  expect(fetch.mock.calls[4][0]).toMatch(/\/bookings\?cinemaId=cinema-1&status=confirmed&q=CB7K&page=1&pageSize=100$/);
+});

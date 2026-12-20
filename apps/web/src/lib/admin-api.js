@@ -41,7 +41,7 @@ export const SHOWTIME_STATUS_SEQUENCE = ['scheduled', 'on_sale', 'started', 'com
 export const adminApi = {
   // --- Cinemas ---
   async listCinemas(signal) {
-    const rows = await fetchAllPages('/cinemas', {}, signal);
+    const rows = await fetchAllPages('/cinemas', { includeInactive: 'true' }, signal);
     return rows.map((cinema) => ({ ...cinema, isActive: cinema.isActive ?? true }));
   },
 
@@ -87,7 +87,11 @@ export const adminApi = {
 
   // --- Screening Rooms / Auditoriums (/screens) ---
   async listScreens(cinemaId, signal) {
-    return fetchAllPages('/screens', cinemaId ? { cinemaId } : {}, signal);
+    return fetchAllPages(
+      '/screens',
+      { ...(cinemaId ? { cinemaId } : {}), includeInactive: 'true' },
+      signal,
+    );
   },
 
   async getScreen(screenId, signal) {
@@ -152,7 +156,7 @@ export const adminApi = {
 
   // --- Movies & Genres ---
   async listMovies(signal) {
-    return fetchAllPages('/movies', {}, signal);
+    return fetchAllPages('/movies', { includeInactive: 'true' }, signal);
   },
 
   async getMovie(movieId, signal) {
@@ -204,15 +208,8 @@ export const adminApi = {
   },
 
   async listGenres(signal) {
-    try {
-      const rows = await fetchAllPages('/genres', {}, signal);
-      return { supported: true, items: rows };
-    } catch (error) {
-      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
-        return { supported: false, items: [] };
-      }
-      throw error;
-    }
+    const rows = await fetchAllPages('/genres', {}, signal);
+    return { supported: true, items: rows };
   },
 
   async createGenre(input) {
@@ -339,7 +336,7 @@ export const adminApi = {
 
   // --- Combos ---
   async listCombos(signal) {
-    const rows = await fetchAllPages('/combos', {}, signal);
+    const rows = await fetchAllPages('/combos', { includeInactive: 'true' }, signal);
     return rows.map((combo) => ({ ...combo, isActive: combo.isActive ?? true }));
   },
 
@@ -380,15 +377,8 @@ export const adminApi = {
 
   // --- Users & Role Management ---
   async listUsers(signal) {
-    try {
-      const items = await fetchAllPages('/users', {}, signal);
-      return { supported: true, items };
-    } catch (error) {
-      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
-        return { supported: false, items: [] };
-      }
-      throw error;
-    }
+    const items = await fetchAllPages('/users', {}, signal);
+    return { supported: true, items };
   },
 
   async updateUser(userId, updates) {
@@ -434,25 +424,18 @@ export const adminApi = {
   },
 
   // --- Bookings Management (SCRUM-57) ---
-  async listBookings({ cinemaId, status, date, q } = {}, signal) {
-    try {
-      const items = await fetchAllPages(
-        '/bookings',
-        {
-          cinemaId,
-          status: status && status !== 'all' ? status : undefined,
-          date,
-          q,
-        },
-        signal,
-      );
-      return { supported: true, items };
-    } catch (error) {
-      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
-        return { supported: false, items: [] };
-      }
-      throw error;
-    }
+  async listBookings({ cinemaId, showtimeId, status, q } = {}, signal) {
+    const items = await fetchAllPages(
+      '/bookings',
+      {
+        cinemaId,
+        showtimeId,
+        status: status && status !== 'all' ? status : undefined,
+        q: q?.trim() || undefined,
+      },
+      signal,
+    );
+    return { supported: true, items };
   },
 
   async getBookingDetail(bookingId, signal) {

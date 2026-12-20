@@ -77,7 +77,7 @@ export const router = createBrowserRouter([
       { path: 'reports', lazy: withRoles(['admin', 'manager'], () => import('../pages/admin/ReportsPage')) },
       { path: 'pricing', lazy: withRoles(['admin'], () => import('../pages/admin/PricingPage')) },
       { path: 'users', lazy: withRoles(['admin'], () => import('../pages/admin/UsersPage')) },
-      { path: 'bookings', lazy: withRoles(['admin', 'manager', 'staff'], () => import('../pages/admin/BookingsPage')) },
+      { path: 'bookings', lazy: withRoles(['admin', 'manager'], () => import('../pages/admin/BookingsPage')) },
       { path: 'check-in', lazy: () => import('../pages/admin/CheckInPage') },
       { path: 'audience', lazy: () => import('../pages/admin/AudiencePage') },
       { path: '*', element: <AdminIndexRedirect /> },
