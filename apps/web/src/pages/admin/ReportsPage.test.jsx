@@ -52,6 +52,12 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
       ticketsSold: 20,
       totalCapacity: 40,
       occupancyRate: 50,
+      byDay: [
+        { date: '2026-12-10', revenueAmount: 1900000, ticketsSold: 20 },
+      ],
+      byMovie: [
+        { movieId: MOVIE_1_ID, movieTitle: 'Bí mật thành phố', revenueAmount: 1900000, ticketsSold: 20 },
+      ],
       items: [
         {
           id: 'st-1',
@@ -73,6 +79,10 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
     expect(within(kpiRegion).getByText(/1\.900\.000/)).toBeInTheDocument();
     expect(within(kpiRegion).getByText('20 vé')).toBeInTheDocument();
     expect(within(kpiRegion).getByText('50%')).toBeInTheDocument();
+
+    const chartsRegion = screen.getByRole('region', { name: 'Biểu đồ doanh thu' });
+    expect(within(chartsRegion).getByRole('heading', { name: 'Doanh thu theo ngày' })).toBeInTheDocument();
+    expect(within(chartsRegion).getByRole('heading', { name: 'Doanh thu theo phim' })).toBeInTheDocument();
 
     const table = screen.getByRole('table');
     expect(within(table).getByText('Bí mật thành phố')).toBeInTheDocument();

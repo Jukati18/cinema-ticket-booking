@@ -1,6 +1,18 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Percent, RefreshCw, Ticket, Wallet } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/common/DataTable';
 import { useAdminAuth } from '@/features/admin/auth-context';
@@ -66,7 +78,37 @@ export function Component() {
 
   const movies = moviesQuery.data || [];
   const report = reportQuery.data;
-  const rows = report?.items || [];
+  const rows = useMemo(() => report?.items || [], [report]);
+
+  const dailySeries = useMemo(() => {
+    if (Array.isArray(report?.byDay) && report.byDay.length > 0) {
+      return [...report.byDay].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    }
+    const byDay = new Map();
+    for (const item of rows) {
+      const date = item.startTime ? vietnamDate(item.startTime) : '—';
+      if (!byDay.has(date)) byDay.set(date, { date, revenueAmount: 0, ticketsSold: 0 });
+      const group = byDay.get(date);
+      group.revenueAmount += Number(item.revenueAmount || 0);
+      group.ticketsSold += Number(item.ticketsSold || 0);
+    }
+    return [...byDay.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }, [report, rows]);
+
+  const movieSeries = useMemo(() => {
+    if (Array.isArray(report?.byMovie) && report.byMovie.length > 0) {
+      return [...report.byMovie].sort((a, b) => b.revenueAmount - a.revenueAmount).slice(0, 8);
+    }
+    const byMovie = new Map();
+    for (const item of rows) {
+      const title = item.movieTitle || '—';
+      if (!byMovie.has(title)) byMovie.set(title, { movieTitle: title, revenueAmount: 0, ticketsSold: 0 });
+      const group = byMovie.get(title);
+      group.revenueAmount += Number(item.revenueAmount || 0);
+      group.ticketsSold += Number(item.ticketsSold || 0);
+    }
+    return [...byMovie.values()].sort((a, b) => b.revenueAmount - a.revenueAmount).slice(0, 8);
+  }, [report, rows]);
 
   return (
     <div className="admin-page">
@@ -180,6 +222,83 @@ export function Component() {
                 <BarChart3 size={18} className="amber" aria-hidden="true" />
               </div>
               <strong className="admin-kpi-value">{rows.length}</strong>
+            </article>
+          </section>
+
+          <section className="admin-charts-grid" aria-label="Biểu đồ doanh thu">
+            <article className="panel admin-chart-card">
+              <h2>Doanh thu theo ngày</h2>
+              {dailySeries.length === 0 ? (
+                <p className="muted">Chưa có dữ liệu theo ngày.</p>
+              ) : (
+                <div className="admin-chart-box">
+                  <ResponsiveContainer width="100%" height={260} minWidth={0}>
+                    <AreaChart data={dailySeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#e11d48" stopOpacity={0.45} />
+                          <stop offset="95%" stopColor="#e11d48" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2d313d" />
+                      <XAxis dataKey="date" stroke="#e5bdbe" fontSize={12} />
+                      <YAxis
+                        stroke="#e5bdbe"
+                        fontSize={12}
+                        tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#191b23', border: '1px solid #32353d', borderRadius: 10 }}
+                        formatter={(value, name) => [
+                          name === 'Doanh thu' ? money(value) : `${value} vé`,
+                          name,
+                        ]}
+                      />
+                      <Legend />
+                      <Area
+                        type="monotone"
+                        dataKey="revenueAmount"
+                        name="Doanh thu"
+                        stroke="#e11d48"
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#revenueFill)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="panel admin-chart-card">
+              <h2>Doanh thu theo phim</h2>
+              {movieSeries.length === 0 ? (
+                <p className="muted">Chưa có dữ liệu theo phim.</p>
+              ) : (
+                <div className="admin-chart-box">
+                  <ResponsiveContainer width="100%" height={260} minWidth={0}>
+                    <BarChart data={movieSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2d313d" />
+                      <XAxis dataKey="movieTitle" stroke="#e5bdbe" fontSize={12} />
+                      <YAxis
+                        stroke="#e5bdbe"
+                        fontSize={12}
+                        tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#191b23', border: '1px solid #32353d', borderRadius: 10 }}
+                        formatter={(value, name) => [
+                          name === 'Doanh thu' ? money(value) : `${value} vé`,
+                          name,
+                        ]}
+                      />
+                      <Legend />
+                      <Bar dataKey="revenueAmount" name="Doanh thu" fill="#4cd7f6" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="ticketsSold" name="Vé bán" fill="#ffb95f" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </article>
           </section>
 

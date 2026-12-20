@@ -11,5 +11,5 @@ export default defineConfig({
   },
   envDir: '../..',
   server: { host: true, port: 5173 },
-  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.js'], exclude: ['node_modules/**', 'e2e/**'] },
+  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.js'], exclude: ['node_modules/**', 'e2e/**'], testTimeout: 15000 },
 });

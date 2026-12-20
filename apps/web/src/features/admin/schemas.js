@@ -168,3 +168,12 @@ export const userRoleSchema = z
       });
     }
   });
+
+export const bookingLookupSchema = z.object({
+  bookingCode: z
+    .string()
+    .trim()
+    .min(4, 'Nhập mã đặt chỗ hợp lệ')
+    .max(20, 'Mã đặt chỗ tối đa 20 ký tự'),
+  email: z.string().trim().email('Nhập email khách hàng hợp lệ'),
+});

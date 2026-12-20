@@ -34,6 +34,7 @@ const adminContextConflictMessages = {
  'combo-save': 'Tên combo đã tồn tại trong hệ thống.',
  'combo-delete': 'Không thể xóa combo đã có trong đơn đặt vé. Hãy chuyển sang Ngừng bán.',
  'user-save': 'Không thể cập nhật thông tin tài khoản ở trạng thái hiện tại.',
+ 'booking-cancel': 'Không thể hủy đơn đặt vé này (vé đã sử dụng, đã hủy hoặc sát giờ chiếu).',
 };
 
 export function adminErrorText(error, context) {
@@ -55,6 +56,9 @@ export function adminErrorText(error, context) {
  }
  if (error.code === 'CHECK_IN_WINDOW_CLOSED') {
   return 'Chưa tới khung giờ check-in hoặc suất chiếu đã kết thúc (check-in mở trước giờ chiếu 30 phút).';
+ }
+ if (error.code === 'CANCELLATION_NOT_ALLOWED') {
+  return adminContextConflictMessages['booking-cancel'];
  }
  if (error.code === 'SHOWTIME_OVERLAP') {
   return messages.SHOWTIME_OVERLAP;

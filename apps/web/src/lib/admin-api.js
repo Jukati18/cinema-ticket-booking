@@ -432,4 +432,52 @@ export const adminApi = {
     const { data } = await authRequest(`/reports/revenue${qs ? `?${qs}` : ''}`, { signal });
     return { supported: true, ...data };
   },
+
+  // --- Bookings Management (SCRUM-57) ---
+  async listBookings({ cinemaId, status, date, q } = {}, signal) {
+    try {
+      const items = await fetchAllPages(
+        '/bookings',
+        {
+          cinemaId,
+          status: status && status !== 'all' ? status : undefined,
+          date,
+          q,
+        },
+        signal,
+      );
+      return { supported: true, items };
+    } catch (error) {
+      if (error?.status === 404 || error?.code === 'NOT_FOUND') {
+        return { supported: false, items: [] };
+      }
+      throw error;
+    }
+  },
+
+  async getBookingDetail(bookingId, signal) {
+    const { data } = await authRequest(`/bookings/${enc(bookingId)}`, { signal });
+    return data;
+  },
+
+  async lookupBooking({ bookingCode, email }) {
+    const { data } = await authRequest('/bookings/lookup', {
+      method: 'POST',
+      body: JSON.stringify({
+        bookingCode: bookingCode.trim().toUpperCase(),
+        email: email.trim(),
+      }),
+    });
+    return data;
+  },
+
+  async cancelBooking(bookingId) {
+    const { data } = await authRequest(`/bookings/${enc(bookingId)}/cancellation`, {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+    });
+    return data;
+  },
 };
