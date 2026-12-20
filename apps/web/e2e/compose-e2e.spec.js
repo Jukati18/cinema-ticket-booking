@@ -80,4 +80,107 @@ test.describe('Docker Compose E2E', () => {
     await expect(page.getByRole('heading', { name: 'Chỗ ngồi đã sẵn sàng' })).toBeVisible();
     await expect(page.locator('.result-code')).toHaveText(/^[A-Z0-9]{8}$/);
   });
+
+  test('blocks unauthenticated and customer access to /admin/*', async ({ page }) => {
+    await page.goto('/admin/reports');
+    await page.waitForURL(/\/login/);
+
+    await page.getByLabel('Email').fill('an@example.test');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Cinema@123');
+    await page.getByRole('button', { name: 'Đăng nhập' }).click();
+    await page.waitForURL(/\/admin\/reports/);
+
+    await expect(page.getByRole('heading', { name: 'Không có quyền truy cập' })).toBeVisible();
+  });
+
+  test('admin navigates dashboard, /admin/reports (KPI + Recharts), and /admin/bookings', async ({ page }) => {
+    test.setTimeout(90_000);
+    const apiFailures = [];
+    let refresh401Count = 0;
+
+    page.on('response', (response) => {
+      const url = response.url();
+      const status = response.status();
+      if (url.includes('/auth/refresh') && status === 401) {
+        refresh401Count += 1;
+        return;
+      }
+      if (url.includes('/api/v1/reports/revenue') && status >= 400) {
+        apiFailures.push(`${status} ${url}`);
+      }
+    });
+
+    // 1. Login as admin
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('admin@example.test');
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('Cinema@123');
+    await page.getByRole('button', { name: 'Đăng nhập' }).click();
+    await page.waitForURL(/\/admin/);
+
+    const nav = page.getByRole('navigation', { name: 'Mục quản trị' });
+    await expect(nav.getByRole('link', { name: 'Báo cáo' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Đơn đặt vé' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Người dùng' })).toBeVisible();
+
+    // 2. Navigate to /admin/reports and verify 200 response, KPIs, filters, and Recharts
+    const revenueResponsePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/v1/reports/revenue') && res.request().method() === 'GET',
+    );
+    await nav.getByRole('link', { name: 'Báo cáo' }).click();
+    await page.waitForURL(/\/admin\/reports/);
+    const revenueResponse = await revenueResponsePromise;
+    expect(revenueResponse.status()).toBe(200);
+
+    const kpiRegion = page.getByRole('region', { name: 'Chỉ số tổng quan' });
+    await expect(kpiRegion.getByText('Tổng doanh thu')).toBeVisible();
+    await expect(kpiRegion.getByText('Số vé bán ra')).toBeVisible();
+    await expect(kpiRegion.getByText('Tỷ lệ lấp đầy')).toBeVisible();
+    await expect(kpiRegion.getByText('Số suất chiếu')).toBeVisible();
+
+    await expect(page.getByLabel('Từ ngày')).toBeVisible();
+    await expect(page.getByLabel('Đến ngày')).toBeVisible();
+
+    const chartsRegion = page.getByRole('region', { name: 'Biểu đồ doanh thu' });
+    await expect(chartsRegion.getByRole('heading', { name: 'Doanh thu theo ngày' })).toBeVisible();
+    await expect(chartsRegion.getByRole('heading', { name: 'Doanh thu theo phim' })).toBeVisible();
+    await expect(chartsRegion.locator('.recharts-responsive-container')).toHaveCount(2);
+
+    // Filter by cinema triggers a fresh 200 revenue query
+    const filteredPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes('/api/v1/reports/revenue') &&
+        res.url().includes('cinemaId=') &&
+        res.request().method() === 'GET',
+    );
+    await page.getByLabel('Lọc báo cáo theo rạp').selectOption({ index: 1 });
+    expect((await filteredPromise).status()).toBe(200);
+    expect(apiFailures).toEqual([]);
+    expect(refresh401Count).toBeLessThanOrEqual(2);
+
+    // 3. Navigate to /admin/bookings, verify page load, quick lookup CB3P5S9V, and safe cancel dialog
+    await nav.getByRole('link', { name: 'Đơn đặt vé' }).click();
+    await page.waitForURL(/\/admin\/bookings/);
+
+    await expect(page.getByRole('heading', { name: 'Quản lý đơn đặt vé' })).toBeVisible();
+    await expect(page.getByRole('table')).toBeVisible();
+
+    await page.getByLabel('Mã đặt chỗ', { exact: true }).fill('CB3P5S9V');
+    await page.getByLabel('Email khách hàng', { exact: true }).fill('mai@example.test');
+    await page.getByRole('button', { name: 'Tra cứu đơn vé' }).click();
+
+    await expect(page.getByText('Đã tìm thấy đơn đặt vé #CB3P5S9V.')).toBeVisible();
+    const detailPanel = page.getByRole('region', { name: 'Chi tiết đơn đặt vé' });
+    await expect(detailPanel.getByText('Đã xác nhận')).toBeVisible();
+    await expect(detailPanel.getByText(/\bE01\b/)).toBeVisible();
+
+    // Open cancel dialog and dismiss without mutating seeded data
+    const cancelBtn = detailPanel.getByRole('button', { name: 'Hủy đơn đặt vé' });
+    if (await cancelBtn.isVisible()) {
+      await cancelBtn.click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: 'Hủy', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
+  });
 });
