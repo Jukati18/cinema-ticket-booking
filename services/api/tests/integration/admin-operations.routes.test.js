@@ -28,22 +28,33 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
   let showEmpty;
   let soldBooking;
   const showtimeIds = [];
+  const auditoriumIds = [];
+  const roomsByCinema = new Map();
+
+  async function createIsolatedRoom(cinemaId, name, seatDefs) {
+    const [room] = await db('auditoriums').insert({
+      cinema_id: cinemaId,
+      name: `${name} ${randomUUID().slice(0, 8)}`,
+      is_active: true,
+    }).returning(['id']);
+    auditoriumIds.push(room.id);
+    await db('seats').insert(
+      seatDefs.map((s) => ({ ...s, auditorium_id: room.id, is_active: true })),
+    );
+    roomsByCinema.set(cinemaId, room.id);
+    return room.id;
+  }
 
   async function createShowtime(cinemaId, movieId, start, duration, seatTypes) {
-    const rooms = db('auditoriums').where({ cinema_id: cinemaId, is_active: true });
-    for (const seatType of seatTypes) {
-      rooms.whereExists((query) => query.select('id').from('seats')
-        .whereColumn('seats.auditorium_id', 'auditoriums.id').where({ seat_type: seatType, is_active: true }));
-    }
-    const room = await rooms.orderBy('id').first('id');
+    const roomId = roomsByCinema.get(cinemaId);
     const [showtime] = await db('showtimes').insert({
-      auditorium_id: room.id, movie_id: movieId, format: '2D', starts_at: start,
+      auditorium_id: roomId, movie_id: movieId, format: '2D', starts_at: start,
       ends_at: new Date(Date.parse(start) + duration * 60_000), status: 'on_sale',
     }).returning(['id']);
     showtimeIds.push(showtime.id);
     showtime.seats = [];
     for (const type of seatTypes) {
-      const seat = await db('seats').where({ auditorium_id: room.id, seat_type: type, is_active: true })
+      const seat = await db('seats').where({ auditorium_id: roomId, seat_type: type, is_active: true })
         .orderBy(['row_position', 'column_position']).first();
       const [showSeat] = await db('showtime_seats').insert({ showtime_id: showtime.id, seat_id: seat.id }).returning('id');
       showtime.seats.push({ ...seat, showtimeSeatId: showSeat.id });
@@ -93,6 +104,14 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
       admin: adminId, customer: ID.user(1), staff: ID.user(3), manager: ID.user(4),
     }).map(async ([role, id]) => [role, await signAccessToken({ id, role })])));
 
+    await createIsolatedRoom(cinemaA, 'SCRUM-51 Room A', [
+      { row_label: 'A', seat_number: '01', row_position: 1, column_position: 1, seat_type: 'standard', capacity: 1 },
+      { row_label: 'B', seat_number: '01', row_position: 2, column_position: 1, seat_type: 'couple', capacity: 2 },
+    ]);
+    await createIsolatedRoom(cinemaB, 'SCRUM-51 Room B', [
+      { row_label: 'A', seat_number: '01', row_position: 1, column_position: 1, seat_type: 'standard', capacity: 1 },
+    ]);
+
     showA = await createShowtime(cinemaA, ID.movie(1), '2032-03-09T17:00:00Z', 110, ['standard', 'couple']);
     showB = await createShowtime(cinemaB, ID.movie(2), '2032-03-10T10:00:00Z', 120, ['standard']);
     showEmpty = await createShowtime(cinemaA, ID.movie(1), '2032-03-10T14:00:00Z', 110, ['standard']);
@@ -111,6 +130,9 @@ describe('SCRUM-51 admin operations with PostgreSQL', () => {
       await db('bookings').whereIn('showtime_id', showtimeIds).del();
       await db('seat_holds').whereIn('showtime_id', showtimeIds).del();
       await db('showtimes').whereIn('id', showtimeIds).del();
+      if (auditoriumIds.length > 0) {
+        await db('auditoriums').whereIn('id', auditoriumIds).del();
+      }
       await db('users').where({ id: target.id }).del();
     } finally {
       await db.destroy();
