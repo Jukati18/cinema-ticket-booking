@@ -25,6 +25,7 @@ const managementLinks = [
   { to: '/admin/rooms', label: 'Phòng chiếu', icon: Armchair },
   { to: '/admin/movies', label: 'Phim & Thể loại', icon: Film },
   { to: '/admin/showtimes', label: 'Suất chiếu', icon: CalendarClock },
+  { to: '/admin/bookings', label: 'Đơn đặt vé', icon: ReceiptText },
   { to: '/admin/reports', label: 'Báo cáo', icon: ChartColumn },
 ];
 
@@ -34,7 +35,6 @@ const adminOnlyLinks = [
 ];
 
 const operationLinks = [
-  { to: '/admin/bookings', label: 'Đơn đặt vé', icon: ReceiptText },
   { to: '/admin/check-in', label: 'Check-in vé', icon: QrCode },
   { to: '/admin/audience', label: 'Danh sách khán giả', icon: Users },
 ];

@@ -196,9 +196,9 @@ describe('Admin authentication guard and RBAC scoping', () => {
 
     renderAdminRoute('/admin/check-in');
 
-    expect(await screen.findByRole('link', { name: 'Đơn đặt vé' })).toHaveAttribute('href', '/admin/bookings');
-    expect(screen.getByRole('link', { name: 'Check-in vé' })).toHaveAttribute('href', '/admin/check-in');
+    expect(await screen.findByRole('link', { name: 'Check-in vé' })).toHaveAttribute('href', '/admin/check-in');
     expect(screen.getByRole('link', { name: 'Danh sách khán giả' })).toHaveAttribute('href', '/admin/audience');
+    expect(screen.queryByRole('link', { name: 'Đơn đặt vé' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Rạp chiếu' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Phòng chiếu' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Phim & Thể loại' })).not.toBeInTheDocument();

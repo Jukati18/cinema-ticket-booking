@@ -9,6 +9,7 @@ import { useAdminAuth } from '@/features/admin/auth-context';
 import { bookingLookupSchema } from '@/features/admin/schemas';
 import { adminApi } from '@/lib/admin-api';
 import { adminErrorText } from '@/lib/api-errors';
+import { vietnamDate } from '@/lib/catalog-query';
 import { money, showtime as formatDateTime } from '@/lib/format';
 
 const BOOKING_STATUS_LABELS = {
@@ -34,10 +35,13 @@ const REFUND_STATUS_LABELS = {
 
 function BookingDetailPanel({ booking, onClose, onRequestCancel }) {
   if (!booking) return null;
-  const seatsText = (booking.seats || [])
-    .map((s) => s.label || `${s.rowLabel || ''}${s.seatNumber || ''}`)
-    .filter(Boolean)
-    .join(', ');
+  const seatsText =
+    Array.isArray(booking.seatLabels) && booking.seatLabels.length > 0
+      ? booking.seatLabels.join(', ')
+      : (booking.seats || [])
+          .map((s) => s.label || `${s.rowLabel || ''}${s.seatNumber || ''}`)
+          .filter(Boolean)
+          .join(', ');
 
   return (
     <section className="panel admin-form-panel" aria-label="Chi tiết đơn đặt vé">
@@ -131,13 +135,12 @@ export function Component() {
   });
 
   const bookingsQuery = useQuery({
-    queryKey: ['admin-bookings', effectiveCinemaId || 'all', statusFilter, dateFilter || 'all'],
+    queryKey: ['admin-bookings', effectiveCinemaId || 'all', statusFilter],
     queryFn: ({ signal }) =>
       adminApi.listBookings(
         {
           cinemaId: effectiveCinemaId || undefined,
           status: statusFilter,
-          date: dateFilter || undefined,
         },
         signal,
       ),
@@ -154,7 +157,6 @@ export function Component() {
   }, [cinemasQuery.data, isAdmin, assignedCinemaId]);
 
   const bookings = bookingsQuery.data?.items || [];
-  const bookingsSupported = bookingsQuery.data?.supported ?? true;
 
   const visibleBookings = useMemo(() => {
     return bookings.filter((item) => {
@@ -162,9 +164,12 @@ export function Component() {
         return false;
       }
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (dateFilter && item.showtime?.startTime && vietnamDate(item.showtime.startTime) !== dateFilter) {
+        return false;
+      }
       return true;
     });
-  }, [bookings, isAdmin, assignedCinemaId, statusFilter]);
+  }, [bookings, isAdmin, assignedCinemaId, statusFilter, dateFilter]);
 
   async function handleLookup(values) {
     setBusy(true);
@@ -181,23 +186,10 @@ export function Component() {
     }
   }
 
-  async function openDetail(booking) {
+  function openDetail(booking) {
     setNotice('');
     setWarning('');
-    if (!booking.id) {
-      setSelectedBooking(booking);
-      return;
-    }
-    setBusy(true);
-    try {
-      const detail = await adminApi.getBookingDetail(booking.id);
-      setSelectedBooking(detail);
-    } catch (error) {
-      setSelectedBooking(booking);
-      setWarning(adminErrorText(error));
-    } finally {
-      setBusy(false);
-    }
+    setSelectedBooking(booking);
   }
 
   async function executeCancel() {
@@ -271,12 +263,6 @@ export function Component() {
         />
       )}
 
-      {bookingsQuery.data && !bookingsSupported && (
-        <p className="notice admin-warning" role="status">
-          Máy chủ hiện chưa mở endpoint danh sách <code>/api/v1/bookings</code>; bạn vẫn có thể tra cứu trực tiếp bằng Mã đặt chỗ + Email ở trên.
-        </p>
-      )}
-
       {bookingsQuery.isPending ? (
         <div className="panel"><p role="status">Đang tải danh sách đơn đặt vé…</p></div>
       ) : bookingsQuery.isError ? (
@@ -293,11 +279,7 @@ export function Component() {
           getSearchText={(item) =>
             `${item.bookingCode || ''} ${item.contact?.fullName || ''} ${item.contact?.email || ''} ${item.showtime?.movieTitle || ''}`
           }
-          emptyMessage={
-            bookingsSupported
-              ? 'Không có đơn đặt vé nào phù hợp bộ lọc.'
-              : 'Chưa có danh sách đặt vé từ máy chủ.'
-          }
+          emptyMessage="Không có đơn đặt vé nào phù hợp bộ lọc."
           toolbar={(
             <div className="admin-showtime-filters">
               <label className="admin-filter">

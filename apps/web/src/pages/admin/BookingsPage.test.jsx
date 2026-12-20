@@ -86,6 +86,7 @@ describe('BookingsPage (/admin/bookings — SCRUM-57)', () => {
     await user.click(within(table).getByRole('button', { name: 'Chi tiết' }));
     const detailPanel = await screen.findByRole('region', { name: 'Chi tiết đơn đặt vé' });
     expect(within(detailPanel).getByText('B01, B02')).toBeInTheDocument();
+    expect(adminApi.getBookingDetail).not.toHaveBeenCalled();
 
     await user.click(within(table).getByRole('button', { name: 'Hủy vé' }));
     const dialog = await screen.findByRole('alertdialog');
@@ -95,9 +96,9 @@ describe('BookingsPage (/admin/bookings — SCRUM-57)', () => {
     expect(await screen.findByText('Đã hủy đơn đặt vé #CB7K3M9P.')).toBeInTheDocument();
   });
 
-  it('supports quick lookup and locks cinema filter for manager/staff when list endpoint is unavailable', async () => {
+  it('supports quick lookup and locks cinema filter for manager', async () => {
     const user = userEvent.setup();
-    adminApi.listBookings.mockResolvedValue({ supported: false, items: [] });
+    adminApi.listBookings.mockResolvedValue({ supported: true, items: [] });
     adminApi.lookupBooking.mockResolvedValue({
       bookingCode: 'CB998877',
       status: 'confirmed',
@@ -110,14 +111,14 @@ describe('BookingsPage (/admin/bookings — SCRUM-57)', () => {
     });
 
     renderBookingsPage({
-      role: 'staff',
+      role: 'manager',
       isAdmin: false,
-      isManager: false,
-      isStaff: true,
+      isManager: true,
+      isStaff: false,
       assignedCinemaId: CINEMA_1_ID,
     });
 
-    expect(await screen.findByText(/Máy chủ hiện chưa mở endpoint danh sách/)).toBeInTheDocument();
+    expect(await screen.findByText('Không có đơn đặt vé nào phù hợp bộ lọc.')).toBeInTheDocument();
     expect(screen.getByLabelText('Lọc đặt vé theo rạp')).toBeDisabled();
 
     await user.type(screen.getByLabelText('Mã đặt chỗ'), 'cb998877');

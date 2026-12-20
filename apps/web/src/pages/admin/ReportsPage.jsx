@@ -110,6 +110,26 @@ export function Component() {
     return [...byMovie.values()].sort((a, b) => b.revenueAmount - a.revenueAmount).slice(0, 8);
   }, [report, rows]);
 
+  const occupancySeries = useMemo(() => {
+    if (Array.isArray(report?.byCinema) && report.byCinema.length > 0) {
+      return [...report.byCinema].sort((a, b) => b.occupancyRate - a.occupancyRate);
+    }
+    const byCinema = new Map();
+    for (const item of rows) {
+      const name = item.cinemaName || '—';
+      if (!byCinema.has(name)) byCinema.set(name, { cinemaName: name, occupiedCapacity: 0, capacity: 0 });
+      const group = byCinema.get(name);
+      group.occupiedCapacity += Number(item.occupiedCapacity ?? item.ticketsSold ?? 0);
+      group.capacity += Number(item.capacity || 0);
+    }
+    return [...byCinema.values()]
+      .map((g) => ({
+        cinemaName: g.cinemaName,
+        occupancyRate: g.capacity > 0 ? Math.round((g.occupiedCapacity * 1000) / g.capacity) / 10 : 0,
+      }))
+      .sort((a, b) => b.occupancyRate - a.occupancyRate);
+  }, [report, rows]);
+
   return (
     <div className="admin-page">
       <div className="admin-page-bar">
@@ -178,12 +198,6 @@ export function Component() {
           </label>
         </div>
       </section>
-
-      {report && !report.supported && (
-        <p className="notice admin-warning" role="status">
-          Máy chủ hiện chưa mở endpoint <code>/api/v1/reports/revenue</code>; số liệu bên dưới được tổng hợp ước tính từ dữ liệu suất chiếu hiện có.
-        </p>
-      )}
 
       {reportQuery.isPending ? (
         <div className="panel"><p role="status">Đang tổng hợp báo cáo doanh thu…</p></div>
@@ -276,14 +290,34 @@ export function Component() {
                 <p className="muted">Chưa có dữ liệu theo phim.</p>
               ) : (
                 <div className="admin-chart-box">
-                  <ResponsiveContainer width="100%" height={260} minWidth={0}>
-                    <BarChart data={movieSeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                  <ResponsiveContainer width="100%" height={280} minWidth={0}>
+                    <BarChart data={movieSeries} margin={{ top: 10, right: 16, left: 0, bottom: 16 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#2d313d" />
-                      <XAxis dataKey="movieTitle" stroke="#e5bdbe" fontSize={12} />
-                      <YAxis
+                      <XAxis
+                        dataKey="movieTitle"
                         stroke="#e5bdbe"
+                        fontSize={11}
+                        interval={0}
+                        angle={-18}
+                        textAnchor="end"
+                        height={58}
+                        tickFormatter={(value) => {
+                          const text = String(value || '');
+                          return text.length > 14 ? `${text.slice(0, 13)}…` : text;
+                        }}
+                      />
+                      <YAxis
+                        yAxisId="revenue"
+                        stroke="#4cd7f6"
                         fontSize={12}
                         tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                      />
+                      <YAxis
+                        yAxisId="tickets"
+                        orientation="right"
+                        stroke="#ffb95f"
+                        fontSize={12}
+                        allowDecimals={false}
                       />
                       <Tooltip
                         contentStyle={{ background: '#191b23', border: '1px solid #32353d', borderRadius: 10 }}
@@ -293,8 +327,36 @@ export function Component() {
                         ]}
                       />
                       <Legend />
-                      <Bar dataKey="revenueAmount" name="Doanh thu" fill="#4cd7f6" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="ticketsSold" name="Vé bán" fill="#ffb95f" radius={[6, 6, 0, 0]} />
+                      <Bar yAxisId="revenue" dataKey="revenueAmount" name="Doanh thu" fill="#4cd7f6" radius={[6, 6, 0, 0]} />
+                      <Bar yAxisId="tickets" dataKey="ticketsSold" name="Vé bán" fill="#ffb95f" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="panel admin-chart-card">
+              <h2>Tỷ lệ lấp đầy theo rạp</h2>
+              {occupancySeries.length === 0 ? (
+                <p className="muted">Chưa có dữ liệu tỷ lệ lấp đầy.</p>
+              ) : (
+                <div className="admin-chart-box">
+                  <ResponsiveContainer width="100%" height={260} minWidth={0}>
+                    <BarChart data={occupancySeries} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#2d313d" />
+                      <XAxis dataKey="cinemaName" stroke="#e5bdbe" fontSize={12} />
+                      <YAxis
+                        stroke="#e5bdbe"
+                        fontSize={12}
+                        domain={[0, 100]}
+                        tickFormatter={(value) => `${value}%`}
+                      />
+                      <Tooltip
+                        contentStyle={{ background: '#191b23', border: '1px solid #32353d', borderRadius: 10 }}
+                        formatter={(value) => [`${value}%`, 'Tỷ lệ lấp đầy']}
+                      />
+                      <Legend />
+                      <Bar dataKey="occupancyRate" name="Tỷ lệ lấp đầy (%)" fill="#e11d48" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

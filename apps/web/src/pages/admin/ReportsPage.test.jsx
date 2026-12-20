@@ -58,6 +58,9 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
       byMovie: [
         { movieId: MOVIE_1_ID, movieTitle: 'Bí mật thành phố', revenueAmount: 1900000, ticketsSold: 20 },
       ],
+      byCinema: [
+        { cinemaId: CINEMA_1_ID, cinemaName: 'Cinema Quận 1', occupancyRate: 50 },
+      ],
       items: [
         {
           id: 'st-1',
@@ -83,6 +86,7 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
     const chartsRegion = screen.getByRole('region', { name: 'Biểu đồ doanh thu' });
     expect(within(chartsRegion).getByRole('heading', { name: 'Doanh thu theo ngày' })).toBeInTheDocument();
     expect(within(chartsRegion).getByRole('heading', { name: 'Doanh thu theo phim' })).toBeInTheDocument();
+    expect(within(chartsRegion).getByRole('heading', { name: 'Tỷ lệ lấp đầy theo rạp' })).toBeInTheDocument();
 
     const table = screen.getByRole('table');
     expect(within(table).getByText('Bí mật thành phố')).toBeInTheDocument();
@@ -100,9 +104,9 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
     );
   });
 
-  it('locks cinema filter for manager and shows fallback notice when /reports/revenue is not mounted', async () => {
+  it('locks cinema filter for manager and scopes revenue request to assignedCinemaId', async () => {
     adminApi.getRevenueReport.mockResolvedValue({
-      supported: false,
+      supported: true,
       totalRevenueAmount: 0,
       ticketsSold: 0,
       totalCapacity: 0,
@@ -118,7 +122,8 @@ describe('ReportsPage (/admin/reports — UC21)', () => {
       assignedCinemaId: CINEMA_1_ID,
     });
 
-    expect(await screen.findByText(/Máy chủ hiện chưa mở endpoint/)).toBeInTheDocument();
+    const kpiRegion = await screen.findByRole('region', { name: 'Chỉ số tổng quan' });
+    expect(within(kpiRegion).getByText('0 vé')).toBeInTheDocument();
     expect(screen.getByLabelText('Lọc báo cáo theo rạp')).toBeDisabled();
     expect(adminApi.getRevenueReport).toHaveBeenCalledWith(
       expect.objectContaining({ cinemaId: CINEMA_1_ID }),
