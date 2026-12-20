@@ -143,7 +143,7 @@ test.describe('Docker Compose E2E', () => {
     const chartsRegion = page.getByRole('region', { name: 'Biểu đồ doanh thu' });
     await expect(chartsRegion.getByRole('heading', { name: 'Doanh thu theo ngày' })).toBeVisible();
     await expect(chartsRegion.getByRole('heading', { name: 'Doanh thu theo phim' })).toBeVisible();
-    await expect(chartsRegion.locator('.recharts-responsive-container')).toHaveCount(2);
+    await expect(chartsRegion.locator('.recharts-responsive-container')).toHaveCount(3);
 
     // Filter by cinema triggers a fresh 200 revenue query
     const filteredPromise = page.waitForResponse(
