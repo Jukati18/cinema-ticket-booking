@@ -1,4 +1,4 @@
-# Báo cáo Kiểm thử E2E — SCRUM-61 (Docker Compose Stack)
+# Báo cáo chạy lặp E2E (kế thừa SCRUM-58 — Docker Compose Stack)
 
 - **Trạng thái:** Pass (12/12 lượt lặp) — Sẵn sàng review
 - **Nhánh tham chiếu:** `test/SCRUM-58-playwright-e2e`
