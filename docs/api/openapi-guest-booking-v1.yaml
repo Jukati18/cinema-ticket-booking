@@ -5234,6 +5234,7 @@ components:
       properties:
         trailerUrl: { type: ["string", "null"] }
         trailerTitle: { type: string }
+        cinestarGenres: { type: array, items: { type: string } }
         country: { type: string }
         language: { type: string }
         director: { type: string }
@@ -5280,6 +5281,7 @@ components:
         - genres
       properties:
         trailerTitle: { type: string }
+        cinestarGenres: { type: array, items: { type: string } }
         country: { type: string }
         language: { type: string }
         director: { type: string }
@@ -6596,3 +6598,4 @@ components:
         processedAt:
           type: string
           format: date-time
+

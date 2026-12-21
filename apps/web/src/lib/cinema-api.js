@@ -13,9 +13,9 @@ const movieView=movie=>({
  // Older API deployments omit the reference catalog's credits.
  ...movie,
  ...Object.fromEntries(Object.entries(referenceMetadata(movie)).filter(([key]) =>
-   key === 'trailerUrl' || movie[key] == null)),
+   ['trailerUrl', 'durationMinutes', 'synopsis'].includes(key) || movie[key] == null)),
  ageRating:movie.ageClassification??movie.ageRating,
- genres:(movie.genres??[]).map(genre=>typeof genre==='string'?genre:genre.name),
+ genres:(movie.cinestarGenres??referenceMetadata(movie).cinestarGenres??movie.genres??[]).map(genre=>typeof genre==='string'?genre:genre.name),
 });
 const showView=s=>({...s,movie:movieView(s.movie),movieId:s.movie.id,cinemaId:s.cinema.id,cinemaName:s.cinema.name,roomId:s.auditorium.id,roomName:s.auditorium.name,startsAt:s.startTime});
 const comboView=c=>({...c,id:c.comboId||c.id,price:c.unitAmount??c.priceAmount,image:c.imageUrl});
@@ -132,3 +132,4 @@ export const cinemaApi={
  },
 };
 const seatMaps=new Map();
+
