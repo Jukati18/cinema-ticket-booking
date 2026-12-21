@@ -1,3 +1,4 @@
+import { referenceMetadata } from '@cinema/shared/movie-metadata';
 import { ApiError, createRequester } from './http';
 import { bookingSession } from './booking-session';
 import { accountAccessToken, authenticatedRequest } from './account-api';
@@ -9,7 +10,10 @@ const read=createRequester(isMock
 const enc=encodeURIComponent;
 const query=params=>new URLSearchParams(Object.entries(params||{}).filter(([,v])=>v!==undefined&&v!==null&&v!=='')).toString();
 const movieView=movie=>({
+ // Older API deployments omit the reference catalog's credits.
  ...movie,
+ ...Object.fromEntries(Object.entries(referenceMetadata(movie)).filter(([key]) =>
+   key === 'trailerUrl' || movie[key] == null)),
  ageRating:movie.ageClassification??movie.ageRating,
  genres:(movie.genres??[]).map(genre=>typeof genre==='string'?genre:genre.name),
 });

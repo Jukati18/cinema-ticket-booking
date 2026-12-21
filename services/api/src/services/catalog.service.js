@@ -1,3 +1,4 @@
+import { referenceMetadata } from '@cinema/shared/movie-metadata';
 import { ApiError } from '../utils/api-error.js';
 import { buildPaginationMeta } from '../utils/query.js';
 
@@ -23,6 +24,7 @@ function toCinemaDto(row, { includeAdminFields = false } = {}) {
 
 function toMovieSummaryDto(row, { includeAdminFields = false } = {}) {
   const dto = {
+    ...referenceMetadata(row),
     id: row.id,
     title: row.title,
     posterUrl: row.poster_url ?? null,
@@ -53,6 +55,7 @@ function toMovieDetailDto(row) {
     posterUrl: row.poster_url ?? null,
     ageClassification: row.age_classification ?? null,
     trailerUrl: row.trailer_url ?? null,
+    ...referenceMetadata(row),
     status: row.status,
     releaseStatus: row.has_on_sale ? 'now_showing' : 'coming_soon',
     genres: row.genres ?? [],

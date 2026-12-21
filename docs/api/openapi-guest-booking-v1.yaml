@@ -5232,6 +5232,13 @@ components:
       type: object
       required: [id, title, posterUrl, durationMinutes, ageClassification, genres, releaseStatus]
       properties:
+        trailerUrl: { type: ["string", "null"] }
+        trailerTitle: { type: string }
+        country: { type: string }
+        language: { type: string }
+        director: { type: string }
+        cast: { type: array, items: { type: string } }
+        releaseDate: { type: string, format: date }
         id:
           type: string
           format: uuid
@@ -5272,6 +5279,12 @@ components:
         - releaseStatus
         - genres
       properties:
+        trailerTitle: { type: string }
+        country: { type: string }
+        language: { type: string }
+        director: { type: string }
+        cast: { type: array, items: { type: string } }
+        releaseDate: { type: string, format: date }
         id:
           type: string
           format: uuid

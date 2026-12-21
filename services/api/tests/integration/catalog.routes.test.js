@@ -203,7 +203,7 @@ describe('Catalog public endpoints (/api/v1/cinemas, /api/v1/movies)', () => {
         synopsis: 'Một phi hành đoàn tìm kiếm hành tinh mới.',
         durationMinutes: 125,
         ageClassification: 'T13',
-        trailerUrl: 'https://www.youtube.com/watch?v=example',
+        trailerUrl: 'https://www.youtube.com/watch?v=-HhqsE1gK38',
         status: 'active',
         releaseStatus: 'now_showing',
       });
